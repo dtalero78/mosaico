@@ -155,7 +155,7 @@ function CeldaAlumno({ f }: { f: FilaResumenAlumno }) {
       <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${p.cls}`} role="img" aria-label={p.label} title={p.label} />
       <div className="min-w-0">
         {f.academicaId ? (
-          <a href={`/student/${f.academicaId}`} target="_blank" rel="noopener noreferrer"
+          <a href={`/student/${f.academicaId}?tab=casos-atencion`} target="_blank" rel="noopener noreferrer"
             className={`block line-clamp-2 break-words font-semibold leading-snug ${C.texto} hover:text-primary-600 hover:underline`} title={f.nombre}>{f.nombre}</a>
         ) : (
           <span className={`block line-clamp-2 break-words font-semibold leading-snug ${C.texto}`} title={f.nombre}>{f.nombre}</span>

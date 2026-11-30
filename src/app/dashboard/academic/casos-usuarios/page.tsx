@@ -314,29 +314,18 @@ export default function CasosUsuariosPage() {
                       <td className="px-3 py-2 whitespace-nowrap">
                         {/* El contrato es lo que se reconoce a simple vista; el
                             código del caso queda en el tooltip y en el CSV. */}
-                        {/* Para el rol GUIA el contrato no es clicable: entra por el nombre. */}
-                        {esGuia ? (
-                          <span className="text-gray-700 font-medium" title={r.codigo}>
-                            {r.contrato || r.codigo}
-                          </span>
-                        ) : (
-                          <button type="button" onClick={() => abrirCaso(r)}
-                            className="text-primary-600 hover:underline font-medium"
-                            title={`Abrir el caso ${r.codigo} en la ficha del alumno`}>
-                            {r.contrato || r.codigo}
-                          </button>
-                        )}
+                        <button type="button" onClick={() => abrirCaso(r)}
+                          className="text-primary-600 hover:underline font-medium"
+                          title={`Abrir el caso ${r.codigo} en la ficha del alumno`}>
+                          {r.contrato || r.codigo}
+                        </button>
                         {r.sinLeer > 0 && (
                           <span className="ml-1 inline-block w-2 h-2 rounded-full bg-red-500 align-middle"
                             title={`${r.sinLeer} reporte(s) sin leer`} />
                         )}
                       </td>
                       <td className="px-3 py-2 text-gray-800 whitespace-nowrap">
-                        <button type="button" onClick={() => abrirCaso(r)}
-                          className="text-primary-600 hover:underline font-medium text-left"
-                          title="Abrir Casos de Atención del alumno">
-                          {r.alumno || '—'}
-                        </button>
+                        {r.alumno || '—'}
                         {r.numeroId && <span className="block text-xs text-gray-400">{r.numeroId}</span>}
                       </td>
                       <td className="px-3 py-2 text-gray-600">{r.curso || '—'}</td>

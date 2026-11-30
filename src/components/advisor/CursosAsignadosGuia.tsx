@@ -266,7 +266,7 @@ export default function CursosAsignadosGuia({ guiaId }: { guiaId: string }) {
                           <td className="px-4 py-2 text-gray-400">{i + 1}</td>
                           <td className="px-4 py-2 text-gray-900">
                             {b.academicaId
-                              ? <a href={`/student/${b.academicaId}`} target="_blank" rel="noopener noreferrer" className="text-primary-700 hover:underline">{b.nombre}</a>
+                              ? <a href={`/student/${b.academicaId}?tab=casos-atencion`} target="_blank" rel="noopener noreferrer" className="text-primary-700 hover:underline">{b.nombre}</a>
                               : b.nombre}
                           </td>
                           <td className="px-4 py-2 font-mono text-xs text-gray-700">{b.numeroId}</td>
