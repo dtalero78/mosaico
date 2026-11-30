@@ -888,12 +888,11 @@ function EventDetailModal({
                     <button
                       type="button"
                       onClick={() => {
-                        // Auto-llenar timeout con hora actual si aún no tiene valor
+                        // Sin valor: se propone la hora de FIN de la clase (inicio + duración).
                         if (!timeoutVal) {
-                          const now = new Date()
-                          const hh = String(now.getHours()).padStart(2, '0')
-                          const mm = String(now.getMinutes()).padStart(2, '0')
-                          setTimeoutVal(`${hh}:${mm}`)
+                          const v: any = card
+                          const fin = new Date(new Date(v.fechaEvento).getTime() + (Number(v.duracionMin) || 60) * 60000)
+                          setTimeoutVal(`${String(fin.getHours()).padStart(2, '0')}:${String(fin.getMinutes()).padStart(2, '0')}`)
                         }
                         // Si admin edita sesión cerrada → pasa por warning primero
                         startEdit()

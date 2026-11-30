@@ -6,7 +6,7 @@ import { useSession } from 'next-auth/react'
 import DashboardLayout from '@/components/layout/DashboardLayout'
 import { CalendarIcon, ClockIcon, UserGroupIcon, ExclamationTriangleIcon, ShieldCheckIcon } from '@heroicons/react/24/outline'
 import { format } from 'date-fns'
-import { formatEventTimeRange } from '@/lib/event-duration'
+import { formatEventTimeRange, eventEndDate } from '@/lib/event-duration'
 import { es } from 'date-fns/locale'
 import toast from 'react-hot-toast'
 import { PermissionGuard } from '@/components/permissions'
@@ -720,10 +720,9 @@ function RegistrarSesionButton({
   const handleClick = () => {
     setErr(null)
     if (!timeoutVal) {
-      const now = new Date()
-      const hh = String(now.getHours()).padStart(2, '0')
-      const mm = String(now.getMinutes()).padStart(2, '0')
-      setTimeoutVal(`${hh}:${mm}`)
+      // Se propone siempre la hora de FIN de la clase (9:00–10:00 → 10:00), no la
+      // hora actual: la duración es la del curso, no la de cuándo se registra.
+      setTimeoutVal(format(eventEndDate(evento.dia, evento.tipo || evento.evento, evento.nombreEvento, (evento as any).duracionMin), 'HH:mm'))
     }
     setSinAsistentes(false)
     setStep('registrar')

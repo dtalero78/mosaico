@@ -80,6 +80,8 @@ export interface VigenteRow {
   tituloEvento: string | null;
   /** Horas que vale el evento = duración real / 60 (ver `horasDeEvento`). */
   horas: number;
+  /** Duración exacta en minutos (para proponer la hora de fin como Time Out). */
+  duracionMin: number;
   observacionesEvento: string | null;   // del admin (CALENDARIO.observaciones)
   timeout: string | null;
   notasadvisor: string | null;
@@ -232,6 +234,7 @@ export async function buildMonthlyView(
       step: r.step,
       tituloEvento: r.tituloEvento,
       horas: horasDeEvento(r.tipo, r.horarioEvento, r.duracionMin),
+      duracionMin: eventDurationMin(r.tipo, r.horarioEvento, r.duracionMin),
       observacionesEvento: r.observacionesEvento,
       timeout: r.timeout,
       notasadvisor: r.notasadvisor,
