@@ -92,6 +92,11 @@ export interface FilaMetricas {
   lecciones: { vistas: number; dictadas: number; sinVer: number; totalPrograma: number };
   nivelaciones: { realizadas: number; ultima: string | null; enCurso: boolean };
   casos: { abiertos: number; total: number };
+  /** Último comentario del seguimiento de sus casos de atención (de todos sus casos,
+   *  no sólo los del período). null = nunca tuvo un caso. Lo agrega el servicio. */
+  ultimoSeguimiento?: { texto: string; fecha: string; autor: string | null } | null;
+  /** Si alguna vez tuvo un caso de atención (cualquier fecha). */
+  tuvoCasos?: boolean;
   evaluaciones: { dictadas: number; rendidas: number; pendientes: number; promedio: number | null; minima: number | null };
   criterios: Record<'H' | 'D' | 'A', number | null>;
 }

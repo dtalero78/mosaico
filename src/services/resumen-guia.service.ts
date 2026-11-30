@@ -107,6 +107,34 @@ casos AS (
    WHERE ca."academicaId" IN (SELECT "academicaId" FROM acad)
    GROUP BY ca."academicaId"
 ),
+seg AS (
+  -- Último comentario del seguimiento: la misma bitácora de la ficha del caso
+  -- (reportes, cambios de estado, intentos de contacto y notas sueltas), sobre
+  -- TODOS los casos del alumno, quedándose con el más reciente con texto.
+  SELECT DISTINCT ON (x."academicaId") x."academicaId", x."texto", x."fecha", x."autor"
+    FROM (
+      SELECT r."academicaId", r."texto", r."_createdDate" AS "fecha",
+             COALESCE(r."guiaNombre", r."registradoPor") AS "autor"
+        FROM "CASOS_REPORTES" r
+      UNION ALL
+      SELECT ca."academicaId", h."motivo", h."_createdDate", COALESCE(h."autorNombre", h."autorEmail")
+        FROM "CASOS_ESTADO_HISTORIAL" h JOIN "CASOS_ATENCION" ca ON ca."_id" = h."casoId"
+      UNION ALL
+      SELECT ca."academicaId", k."observacion", k."_createdDate", COALESCE(k."autorNombre", k."autorEmail")
+        FROM "CASOS_CONTACTOS" k JOIN "CASOS_ATENCION" ca ON ca."_id" = k."casoId"
+      UNION ALL
+      SELECT ca."academicaId", n->>'texto', (n->>'fecha')::timestamptz,
+             COALESCE(n->>'autorNombre', n->>'autorEmail')
+        FROM "CASOS_ATENCION" ca, jsonb_array_elements(COALESCE(ca."seguimiento", '[]'::jsonb)) n
+    ) x
+   WHERE x."academicaId" IN (SELECT "academicaId" FROM acad)
+     AND NULLIF(TRIM(x."texto"), '') IS NOT NULL
+   ORDER BY x."academicaId", x."fecha" DESC
+),
+tuvo AS (
+  SELECT DISTINCT ca."academicaId" FROM "CASOS_ATENCION" ca
+   WHERE ca."academicaId" IN (SELECT "academicaId" FROM acad)
+),
 evals AS (
   SELECT er."academicaId", json_agg(json_build_object(
            'curso', er."curso", 'code', er."code", 'step', er."step",
@@ -155,13 +183,18 @@ SELECT
      'bookings', COALESCE(bk."bookings", '[]'::json),
      'casos', COALESCE(cs."casos", '[]'::json),
      'evals', COALESCE(ev."evals", '[]'::json),
-     'notas', COALESCE(nt."notas", '[]'::json)))
+     'notas', COALESCE(nt."notas", '[]'::json),
+     'tuvoCasos', (tv."academicaId" IS NOT NULL),
+     'seg', CASE WHEN sg."academicaId" IS NULL THEN NULL
+            ELSE json_build_object('texto', sg."texto", 'fecha', sg."fecha", 'autor', sg."autor") END))
      FROM alumnos al
      LEFT JOIN acad ac ON ac."numeroId" = al."numeroId"
      LEFT JOIN bk ON bk."academicaId" = ac."academicaId" AND bk."cursoId" = al."cursoId"
      LEFT JOIN casos cs ON cs."academicaId" = ac."academicaId"
      LEFT JOIN evals ev ON ev."academicaId" = ac."academicaId"
-     LEFT JOIN notas nt ON nt."academicaId" = ac."academicaId") AS "alumnos",
+     LEFT JOIN notas nt ON nt."academicaId" = ac."academicaId"
+     LEFT JOIN seg sg ON sg."academicaId" = ac."academicaId"
+     LEFT JOIN tuvo tv ON tv."academicaId" = ac."academicaId") AS "alumnos",
   (SELECT json_agg(json_build_object(
      'curso', pr."curso", 'code', pr."code", 'step', pr."step",
      'cuestionarios', pr."cuestionarios", 'preguntasManual', pr."preguntasManual",
@@ -217,6 +250,15 @@ export async function getResumenGuia(guiaId: string, now: Date = new Date()): Pr
       }));
 
     const filas = construirFilas(susAlumnos, curso, now);
+    // Último comentario del seguimiento de casos: dato de presentación que no
+    // interviene en las alertas, por eso se agrega aquí y no en construirFilas.
+    const extra = new Map<string, any>();
+    for (const a of alumnos) if (a.cursoId === c.cursoId) extra.set(a.peopleId, a);
+    for (const f of filas) {
+      const a = extra.get(f.peopleId);
+      f.tuvoCasos = a?.tuvoCasos === true;
+      f.ultimoSeguimiento = a?.seg ? { texto: a.seg.texto, fecha: a.seg.fecha, autor: a.seg.autor ?? null } : null;
+    }
     return {
       cursoId: curso.cursoId, campaign: curso.campaign, tipoCurso: curso.tipoCurso,
       horarioCurso: curso.horarioCurso, salon: curso.salon,

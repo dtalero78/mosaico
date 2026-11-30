@@ -138,10 +138,10 @@ function TarjetasResumen({ curso }: { curso: CursoResumenGuia }) {
 // Suma mínima ≈ 1.270 px con relleno y separaciones: cabe en el contenedor de
 // 1.360 px (y en una laptop de 1.440). Por debajo, la tabla se desplaza dentro
 // de su caja, nunca la página.
-const COLUMNAS = 'grid grid-cols-[minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(160px,1.1fr)_80px_120px_136px_140px_minmax(180px,1.3fr)] gap-x-3'
+const COLUMNAS = 'grid grid-cols-[minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(160px,1.1fr)_80px_minmax(200px,1.3fr)_136px_140px_minmax(180px,1.3fr)] gap-x-3'
 // Con la casilla de selección. Escrita completa: Tailwind sólo genera las clases que
 // aparecen literales en el código (armarla con replace() la dejaba sin estilos).
-const COLUMNAS_SEL = 'grid grid-cols-[28px_minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(160px,1.1fr)_80px_120px_136px_140px_minmax(180px,1.3fr)] gap-x-3'
+const COLUMNAS_SEL = 'grid grid-cols-[28px_minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(160px,1.1fr)_80px_minmax(200px,1.3fr)_136px_140px_minmax(180px,1.3fr)] gap-x-3'
 
 function Barra({ pct, tono }: { pct: number; tono: Tono }) {
   return (
@@ -233,10 +233,27 @@ function CeldaCasos({ f }: { f: FilaResumenAlumno }) {
     ? `${c.abiertos} abierto${c.abiertos > 1 ? 's' : ''}${c.total > c.abiertos ? ` · ${c.total} total` : ''}`
     : cerrados > 0 ? `${cerrados} cerrado${cerrados > 1 ? 's' : ''}` : 'Sin casos'
   const cls = c.abiertos > 0 ? 'bg-[#FDECEA] text-[#9A1B12]' : 'bg-gray-100 text-[#556270]'
-  const badge = <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${cls}`}>{texto}</span>
-  return c.total > 0 && f.academicaId ? (
-    <a href={`/student/${f.academicaId}?tab=casos-atencion`} target="_blank" rel="noopener noreferrer" title="Ver casos de atención" className="hover:opacity-80">{badge}</a>
-  ) : badge
+  const tuvo = c.total > 0 || f.tuvoCasos === true
+  const badge = <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${cls}`}>{tuvo && c.total === 0 ? 'Casos anteriores' : texto}</span>
+  if (!tuvo) {
+    return <div>{badge}<div className={`mt-1 text-xs ${C.sec}`}>Sin casos de atención</div></div>
+  }
+  const s = f.ultimoSeguimiento
+  return (
+    <div>
+      {f.academicaId
+        ? <a href={`/student/${f.academicaId}?tab=casos-atencion`} target="_blank" rel="noopener noreferrer" title="Ver casos de atención" className="hover:opacity-80">{badge}</a>
+        : badge}
+      {s ? (
+        <div className={`mt-1.5 text-xs ${C.sec}`} title={s.texto}>
+          <span className="line-clamp-3 break-words text-[#374151]">{s.texto}</span>
+          <span className="block mt-0.5 text-[11px]">{fechaCorta(s.fecha)}{s.autor ? ` · ${s.autor}` : ''}</span>
+        </div>
+      ) : (
+        <div className={`mt-1 text-xs ${C.sec}`}>Sin comentarios de seguimiento</div>
+      )}
+    </div>
+  )
 }
 
 function CeldaEvaluaciones({ f }: { f: FilaResumenAlumno }) {
@@ -302,7 +319,7 @@ function TablaAlumnos({ filas, sel }: {
   const todos = ids.length > 0 && ids.every(id => sel?.marcados.has(id))
   return (
     <div className={`mt-3 overflow-x-auto rounded-[14px] border ${C.borde} bg-white`}>
-      <div className={sel ? 'min-w-[1320px]' : 'min-w-[1280px]'} role="table" aria-label="Alumnos del curso">
+      <div className={sel ? 'min-w-[1420px]' : 'min-w-[1380px]'} role="table" aria-label="Alumnos del curso">
         <div className={`${COLS} border-b ${C.borde} bg-[#F8FAFC] px-4 py-3 text-[11px] font-semibold uppercase tracking-wider ${C.sec}`} role="row">
           {sel && (
             <div role="columnheader">
