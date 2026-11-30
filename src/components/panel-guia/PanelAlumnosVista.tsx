@@ -139,6 +139,9 @@ function TarjetasResumen({ curso }: { curso: CursoResumenGuia }) {
 // 1.360 px (y en una laptop de 1.440). Por debajo, la tabla se desplaza dentro
 // de su caja, nunca la página.
 const COLUMNAS = 'grid grid-cols-[minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(160px,1.1fr)_80px_120px_136px_140px_minmax(180px,1.3fr)] gap-x-3'
+// Con la casilla de selección. Escrita completa: Tailwind sólo genera las clases que
+// aparecen literales en el código (armarla con replace() la dejaba sin estilos).
+const COLUMNAS_SEL = 'grid grid-cols-[28px_minmax(190px,1.4fr)_minmax(150px,1fr)_minmax(160px,1.1fr)_80px_120px_136px_140px_minmax(180px,1.3fr)] gap-x-3'
 
 function Barra({ pct, tono }: { pct: number; tono: Tono }) {
   return (
@@ -294,7 +297,7 @@ function TablaAlumnos({ filas, sel }: {
   /** Selección para resetear la última evaluación; sin ella no hay casillas. */
   sel?: { marcados: Set<string>; alternar: (id: string) => void; alternarTodos: (marcar: boolean) => void }
 }) {
-  const COLS = sel ? COLUMNAS.replace('grid-cols-[', 'grid-cols-[28px_') : COLUMNAS
+  const COLS = sel ? COLUMNAS_SEL : COLUMNAS
   const ids = filas.map(f => f.academicaId).filter(Boolean) as string[]
   const todos = ids.length > 0 && ids.every(id => sel?.marcados.has(id))
   return (
