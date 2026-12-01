@@ -122,7 +122,9 @@ class AcademicaRepositoryClass extends BaseRepository {
               p."referenciaDos", p."parentezcoRefDos", p."telefonoRefDos",
               p."suspenddata", p."suspendcount",
               a."campaign", a."curso", p."tipoCurso", p."salon", p."horarioCurso", a."userLogin", a."inicioCurso",
-              t."apoderado", t."apoderadoTelefono", t."apoderadoMail",
+              COALESCE(NULLIF(p."apoderado",''), t."apoderado") AS "apoderado",
+              COALESCE(NULLIF(p."apoderadoTelefono",''), t."apoderadoTelefono") AS "apoderadoTelefono",
+              COALESCE(NULLIF(p."apoderadoMail",''), t."apoderadoMail") AS "apoderadoMail",
               a."_createdDate", a."_updatedDate", p."documentacion"
        FROM "ACADEMICA" a
        LEFT JOIN LATERAL (
