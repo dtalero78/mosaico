@@ -22,6 +22,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { ClockIcon } from '@heroicons/react/24/outline'
 import GestionCoordinacionCard from './GestionCoordinacionCard'
+import HorasPerdidasAviso from '@/components/horas/HorasPerdidasAviso'
 import { formatHoras } from '@/lib/event-duration'
 
 interface VigenteRow {

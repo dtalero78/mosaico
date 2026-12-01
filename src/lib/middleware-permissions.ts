@@ -207,6 +207,7 @@ export const ROUTE_PERMISSIONS: Record<string, Permission[]> = {
   ],
   '/dashboard/academic/asignacion-horas-administrativas': [
     'ACADEMICO.HORAS_ADMIN.ASIGNAR' as Permission,
+    'ACADEMICO.HORAS_ADMIN.VACACIONES' as Permission,
   ],
   '/dashboard/academic/suspender-sesiones': [
     'ACADEMICO.SUSPENDER_SESIONES.VER' as Permission,

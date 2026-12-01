@@ -361,6 +361,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     ],
     '/dashboard/academic/asignacion-horas-administrativas': [
       AcademicoPermission.HORAS_ADMIN_ASIGNAR,
+      AcademicoPermission.HORAS_ADMIN_VACACIONES,
     ],
     '/dashboard/academic/suspender-sesiones': [
       AcademicoPermission.SUSPENDER_SESIONES_VER,
@@ -578,6 +579,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
   const sectionPermissions: Record<string, Permission[]> = {
     'Académico': [
       AcademicoPermission.HORAS_ADMIN_ASIGNAR,
+      AcademicoPermission.HORAS_ADMIN_VACACIONES,
       // Todos los permisos de ACADEMICO.AGENDA.*
       AcademicoPermission.VER_CALENDARIO,
       AcademicoPermission.VER_AGENDA,

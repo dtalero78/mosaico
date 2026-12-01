@@ -938,6 +938,20 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     description: 'Acceso a /dashboard/academic/asignacion-horas-administrativas. Asigna horas administrativas a uno o varios guías (fecha, horario, número de horas y motivo). Nacen REGISTRADAS: cuentan en Effective y Administrative Hours sin que el guía haga nada. Permite también eliminar una asignación.',
   },
   {
+    code: AcademicoPermission.HORAS_ADMIN_VACACIONES,
+    module: Module.ACADEMICO,
+    section: 'Eventos Administrativos',
+    name: 'Asignación Horas — pestaña "Vacaciones"',
+    description: 'Programa las semanas de vacaciones de los guías (fecha inicial lunes, final domingo). Cada semana vale tantas horas como cursos tiene el guía y suspende la asignación automática por tabla. Se crean al guardar; se pueden quitar las semanas que aún no empiezan.',
+  },
+  {
+    code: AcademicoPermission.HORAS_ADMIN_VER_PERDIDAS,
+    module: Module.ACADEMICO,
+    section: 'Eventos Administrativos',
+    name: 'Ver aviso de horas perdidas (Control de Horas del guía)',
+    description: 'Muestra en el Control de Horas del guía las semanas en que perdió las horas automáticas por tener informes académicos sin cerrar a tiempo. Sin este permiso el guía no ve el aviso (Coordinación sí lo ve en la pestaña "Asignación automática").',
+  },
+  {
     code: AcademicoPermission.CAMPANA_CREAR,
     module: Module.ACADEMICO,
     section: 'Mantenimiento',

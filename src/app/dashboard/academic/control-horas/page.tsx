@@ -8,6 +8,7 @@ import { usePermissions } from '@/hooks/usePermissions'
 import { AcademicoPermission } from '@/types/permissions'
 import { ClockIcon, ChevronLeftIcon, ChevronRightIcon, ArrowPathIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import GestionCoordinacionCard from '@/components/dashboard/GestionCoordinacionCard'
+import HorasPerdidasAviso from '@/components/horas/HorasPerdidasAviso'
 import toast from 'react-hot-toast'
 import { formatHoras } from '@/lib/event-duration'
 
@@ -499,6 +500,10 @@ export function ControlHorasContent({
           <TotalCard label="Canceladas"  value={totales.canceled}  color="bg-red-50   border-red-300   text-red-700" />
           <TotalCard label="Suspendidas" value={totales.suspended} color="bg-yellow-50 border-yellow-300 text-yellow-800" />
         </div>
+      )}
+
+      {advisorId && !loading && (
+        <div className="mb-4"><HorasPerdidasAviso advisorId={advisorId} year={year} month={month} /></div>
       )}
 
       {/* Cuánto tuvo que rescatar la Coordinación por este guía, y cómo se

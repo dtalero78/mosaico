@@ -14,6 +14,9 @@ import { AcademicoPermission } from '@/types/permissions'
 import { ClockIcon, TrashIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
 import { formatHoras } from '@/lib/event-duration'
+import { usePermissions } from '@/hooks/usePermissions'
+import VacacionesTab from '@/components/horas/VacacionesTab'
+import AsignacionAutomaticaTab from '@/components/horas/AsignacionAutomaticaTab'
 
 interface Guia { _id: string; nombre: string }
 interface Asignacion {
@@ -52,14 +55,44 @@ function mesActual(): { desde: string; hasta: string } {
 export default function AsignacionHorasAdministrativasPage() {
   return (
     <DashboardLayout>
-      <PermissionGuard permission={AcademicoPermission.HORAS_ADMIN_ASIGNAR} showDefaultMessage>
-        <Contenido />
+      <PermissionGuard anyPermissions={[AcademicoPermission.HORAS_ADMIN_ASIGNAR, AcademicoPermission.HORAS_ADMIN_VACACIONES]} showDefaultMessage>
+        <Pestanas />
       </PermissionGuard>
     </DashboardLayout>
   )
 }
 
-function Contenido() {
+type Pestana = 'manual' | 'vacaciones' | 'automatica'
+
+function Pestanas() {
+  const { hasPermission } = usePermissions()
+  const puedeAsignar = hasPermission(AcademicoPermission.HORAS_ADMIN_ASIGNAR)
+  const puedeVacaciones = hasPermission(AcademicoPermission.HORAS_ADMIN_VACACIONES)
+  const tabs = ([
+    puedeAsignar && { id: 'manual' as Pestana, label: 'Asignación manual' },
+    puedeVacaciones && { id: 'vacaciones' as Pestana, label: 'Vacaciones' },
+    puedeAsignar && { id: 'automatica' as Pestana, label: 'Asignación automática' },
+  ].filter(Boolean)) as { id: Pestana; label: string }[]
+  const [tab, setTab] = useState<Pestana | null>(null)
+  const activa = tab && tabs.some(t => t.id === tab) ? tab : tabs[0]?.id
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-1 border-b border-gray-200">
+        {tabs.map(t => (
+          <button key={t.id} type="button" onClick={() => setTab(t.id)}
+            className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px ${activa === t.id ? 'border-emerald-600 text-emerald-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {activa === 'manual' && <AsignacionManual />}
+      {activa === 'vacaciones' && <VacacionesTab />}
+      {activa === 'automatica' && <AsignacionAutomaticaTab />}
+    </div>
+  )
+}
+
+function AsignacionManual() {
   const [guias, setGuias] = useState<Guia[]>([])
   const [buscarGuia, setBuscarGuia] = useState('')
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set())

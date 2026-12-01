@@ -202,6 +202,28 @@ async function executeCancelarNivelaciones() {
   }
 }
 
+/**
+ * Asignacion semanal automatica de horas administrativas (lunes 00:30 de Chile)
+ */
+async function executeAsignacionHoras() {
+  const timestamp = getLocalTimestamp();
+  console.log(`\n[${timestamp}] Ejecutando asignacion-horas-semanal...`);
+  try {
+    const response = await fetch(`${NEXTAUTH_URL}/api/cron/asignacion-horas-semanal`, {
+      method: 'GET',
+      headers: { 'Authorization': `Bearer ${CRON_SECRET}`, 'Content-Type': 'application/json' }
+    });
+    const data = await response.json();
+    if (response.ok && data.success) {
+      console.log(`[${timestamp}] Completado. Asignadas: ${data.successCount || 0}, Perdidas: ${data.failedCount || 0}`);
+    } else {
+      console.error(`[${timestamp}] Error: ${data.error || 'Unknown error'}`);
+    }
+  } catch (error) {
+    console.error(`[${timestamp}] Error de conexion:`, error.message);
+  }
+}
+
 // Programar tareas
 // ================
 
@@ -244,12 +266,19 @@ cron.schedule('0 22 * * 4', executeCancelarNivelaciones, {
   timezone: 'America/Santiago'
 });
 
+// Asignacion semanal de horas: lunes 00:30 DE CHILE (evalua la semana anterior).
+cron.schedule('30 0 * * 1', executeAsignacionHoras, {
+  scheduled: true,
+  timezone: 'America/Santiago'
+});
+
 console.log('Tareas programadas:');
 console.log('   - activate-academica: Diariamente a las 01:30 UTC (8:30 PM Colombia)');
 console.log('   - reconcile-pegados: Diariamente a las 02:00 UTC (9:00 PM Colombia)');
 console.log('   - reactivate-onhold: Diariamente a las 03:00 UTC (10:00 PM Colombia)');
 console.log('   - expire-contracts: Diariamente a las 04:00 UTC (11:00 PM Colombia)');
 console.log('   - cancelar-nivelaciones-sin-confirmar: Jueves a las 22:00 de Chile');
+console.log('   - asignacion-horas-semanal: Lunes a las 00:30 de Chile');
 
 // Ejecutar inmediatamente si se pasa el argumento --run-now
 if (process.argv.includes('--run-now')) {

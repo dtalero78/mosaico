@@ -239,6 +239,10 @@ export enum AcademicoPermission {
   ADMIN_EVENTS_VER_TODOS  = 'ACADEMICO.ADMIN_EVENTS.VER_TODOS',  // ver de cualquier advisor
   // Asignación Horas Administrativas — horas que nacen registradas y cuentan solas
   HORAS_ADMIN_ASIGNAR     = 'ACADEMICO.HORAS_ADMIN.ASIGNAR',
+  // Pestaña «Vacaciones»: programa las semanas de vacaciones de los guías (suspende la tabla automática)
+  HORAS_ADMIN_VACACIONES  = 'ACADEMICO.HORAS_ADMIN.VACACIONES',
+  // Aviso «horas perdidas por informes sin cerrar» en el Control de Horas del GUÍA (se habilita con Coordinación)
+  HORAS_ADMIN_VER_PERDIDAS = 'ACADEMICO.HORAS_ADMIN.VER_PERDIDAS',
 
   // Crea Campaña — gestión de campañas/cursos (CURSOS_CAMPAIGN)
   CAMPANA_CREAR = 'ACADEMICO.CAMPANA.CREAR',
