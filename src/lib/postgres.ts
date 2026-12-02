@@ -10,6 +10,7 @@
 
 import 'server-only';
 import { Pool, PoolClient, QueryResult, QueryResultRow } from 'pg';
+import { AsyncLocalStorage } from 'node:async_hooks';
 // `types` no está en los tipos del paquete (ver src/types/pg-overrides.d.ts),
 // pero sí en el runtime: es la API con la que pg convierte cada tipo de columna.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -101,6 +102,33 @@ console.log('\n╔════════════════════�
 console.log(`║  🐘 POSTGRESQL: ${_resolvedDbName.padEnd(37)}║`);
 console.log('╚══════════════════════════════════════════════════════╝\n');
 
+/**
+ * Transacción "ambiental": mientras corre `fn`, TODA llamada a query/queryOne/
+ * queryMany —también las de servicios que no reciben un cliente— usa la misma
+ * conexión con BEGIN abierto. Si `fn` lanza, se deshace todo (ROLLBACK).
+ * Sirve para procesos que reutilizan servicios escritos con el `query` global
+ * (p. ej. el Ajuste masivo) sin reescribirlos para pasar un cliente.
+ * Ojo: dentro de la transacción un error SQL la aborta; un `.catch` que lo trague
+ * no la "salva" y la siguiente consulta fallará.
+ */
+const txStore = new AsyncLocalStorage<PoolClient>();
+
+export async function enTransaccion<T>(fn: () => Promise<T>): Promise<T> {
+  if (txStore.getStore()) return fn(); // ya dentro de una: se reutiliza
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await txStore.run(client, fn);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => { /* best-effort */ });
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 // Handle pool errors
 pool.on('error', (err: any) => {
   console.error('❌ Unexpected PostgreSQL pool error:', err);
@@ -120,7 +148,9 @@ export async function query<T extends QueryResultRow = any>(
   const start = Date.now();
 
   try {
-    const result = await pool.query<T>(text, params);
+    // Dentro de `enTransaccion` toda consulta va por el cliente de esa transacción.
+    const tx = txStore.getStore();
+    const result = (tx ? await tx.query(text, params) : await pool.query<T>(text, params)) as QueryResult<T>;
     const duration = Date.now() - start;
 
     // Log slow queries (> 1 second)

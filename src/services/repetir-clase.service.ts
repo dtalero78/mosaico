@@ -129,9 +129,9 @@ export async function mapearLeccionesSalon(cursoCampaignId: string): Promise<num
   const mod2Arr: Array<string | null> = [];
   const lec2Arr: Array<string | null> = [];
   let k = 0;
-  // Saltos del salón (Ajuste masivo hacia adelante): desde la sesión de esa fecha la
-  // secuencia continúa en la lección elegida, no en la que tocaría por conteo. Sólo
-  // adelantan; las lecciones saltadas dejan de repartirse (el curso termina antes).
+  // Saltos del salón (Ajuste masivo): desde la sesión de esa fecha la secuencia
+  // continúa en la lección elegida, no en la que tocaría por conteo. Hacia adelante
+  // las lecciones saltadas dejan de repartirse; hacia atrás se repiten.
   const saltos: Array<{ desde: string; modulo: string; leccion: string }> = ((await queryOne<{ s: any }>(
     `SELECT "saltosLeccion" AS s FROM "CURSOS_CAMPAIGN" WHERE "_id"=$1`, [cursoCampaignId]
   ).catch(() => null))?.s || [])
@@ -142,7 +142,9 @@ export async function mapearLeccionesSalon(cursoCampaignId: string): Promise<num
   for (const s of sesiones) {
     while (si < saltos.length && s.fecha >= String(saltos[si].desde).slice(0, 10)) {
       const idx = seq.findIndex(l => !l.esEvaluacion && nrm(l.code) === nrm(saltos[si].modulo) && nrm(l.step) === nrm(saltos[si].leccion));
-      if (idx !== k) k = idx; // adelante o atrás: el salto es una decisión explícita
+      // Adelante o atrás: el salto es una decisión explícita. Si la lección ya no
+      // existe en el currículo (renombrada), el salto se ignora en vez de reiniciar el curso.
+      if (idx >= 0 && idx !== k) k = idx;
       si++;
     }
     const cuantas = leccionesDeSesion(s.fecha, cc.horarioCurso, cc.inicioCurso, cc.dosDesde);
@@ -199,14 +201,19 @@ export async function extenderCursoSiFaltan(cursoCampaignId: string, totalLeccio
       WHERE c."cursoCampaignId" = $1 AND ${cupoOcupadoSql('p')}`, [cursoCampaignId]);
   const hora = parsed.hora.length === 4 ? `0${parsed.hora}` : parsed.hora;
   const titulo = [ev.campaign, ev.tipoCurso, ev.salon].filter(Boolean).join(' - ');
+  // Las semanas que se agregan saltan feriados de Chile, festivos declarados y
+  // suspensiones del curso, igual que al generar el calendario.
+  const { diasSinClaseCurso } = await import('./cursos-campaign-eventos.service');
+  const sinClase = await diasSinClaseCurso(cursoCampaignId);
+  const conClase = (fs: string[]) => fs.filter(d => !sinClase(d));
   let creadas = 0; let final: string | null = null;
   for (let vuelta = 0; vuelta < 15; vuelta++) {
     const f = await faltan();
     if (f.n <= 0 || !f.fecha) break;
-    const nuevas = fechasEntre(addDaysISO(f.fecha, 1), addDaysISO(f.fecha, 7), parsed.dias);
+    const nuevas = conClase(fechasEntre(addDaysISO(f.fecha, 1), addDaysISO(f.fecha, 7), parsed.dias));
     // La semana siguiente a la última sesión; si no cae ninguna, se avanza otra.
     let cursor = f.fecha; let g = 0; let fechas = nuevas;
-    while (!fechas.length && g++ < 4) { cursor = addDaysISO(cursor, 7); fechas = fechasEntre(addDaysISO(cursor, 1), addDaysISO(cursor, 7), parsed.dias); }
+    while (!fechas.length && g++ < 4) { cursor = addDaysISO(cursor, 7); fechas = conClase(fechasEntre(addDaysISO(cursor, 1), addDaysISO(cursor, 7), parsed.dias)); }
     for (const fecha of fechas) {
       const eid = ids.event();
       await query(
@@ -236,11 +243,12 @@ export async function extenderCursoSiFaltan(cursoCampaignId: string, totalLeccio
  */
 export async function registrarSaltoSalon(
   cursoCampaignId: string, modulo: string, leccion: string, actor?: string | null
-): Promise<{ aplicado: boolean; desde?: string; sesionesCreadas?: number; nuevoFinalCurso?: string | null }> {
+): Promise<{ aplicado: boolean; motivo?: string; desde?: string; sesionesCreadas?: number; nuevoFinalCurso?: string | null }> {
   const cc = await queryOne<{ tipoCurso: string; historicRepet: any; sinteticas: boolean }>(
     `SELECT "tipoCurso","historicRepet", COALESCE("evalSinteticaPorModulo", false) AS "sinteticas" FROM "CURSOS_CAMPAIGN" WHERE "_id"=$1`, [cursoCampaignId]
   ).catch(() => null);
-  if (!cc || String(cc.tipoCurso || '').toUpperCase() === 'IMPULSA') return { aplicado: false };
+  if (!cc) return { aplicado: false, motivo: 'No se encontró el curso del salón.' };
+  if (String(cc.tipoCurso || '').toUpperCase() === 'IMPULSA') return { aplicado: false, motivo: 'IMPULSA tiene su propio calendario; no se mueve desde aquí.' };
   const hist = Array.isArray(cc.historicRepet) ? cc.historicRepet : [];
   const seq = expandirSecuencia(
     await leccionesBaseCurso(cc.tipoCurso, cc.sinteticas === true),
@@ -248,14 +256,15 @@ export async function registrarSaltoSalon(
   );
   const nrm = (x: any) => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const idx = seq.findIndex(l => !l.esEvaluacion && nrm(l.code) === nrm(modulo) && nrm(l.step) === nrm(leccion));
-  if (idx < 0) return { aplicado: false };
+  if (idx < 0) return { aplicado: false, motivo: 'La lección elegida es una evaluación o no está en la secuencia del curso: el calendario sólo salta a lecciones.' };
 
   const ahora = new Date();
   const proximas = await queryMany<{ fecha: string; dia: string; tipo: string | null; nombreEvento: string | null; duracionMin: number | null; lo: number | null }>(
     `SELECT "fecha"::text AS fecha, "dia"::text AS dia, "tipo", "nombreEvento", "duracionMin", "leccionOrden" AS lo
        FROM "CALENDARIO" WHERE "cursoCampaignId"=$1 AND "dia" >= NOW() - INTERVAL '12 hours' ORDER BY "dia" ASC LIMIT 3`, [cursoCampaignId]);
   const prox = proximas.find(s => eventEndDate(new Date(s.dia), s.tipo, s.nombreEvento, s.duracionMin).getTime() > ahora.getTime());
-  if (!prox || prox.lo == null || idx + 1 === prox.lo) return { aplicado: false };
+  if (!prox || prox.lo == null) return { aplicado: false, motivo: 'El salón no tiene sesiones pendientes (o sin lección asignada) desde donde mover el calendario.' };
+  if (idx + 1 === prox.lo) return { aplicado: false, motivo: 'El salón ya iba en esa lección.' };
 
   const desde = String(prox.fecha).slice(0, 10);
   const entrada = JSON.stringify([{ desde, modulo, leccion, fecha: ahora.toISOString(), por: actor || null }]);

@@ -1,5 +1,5 @@
 import 'server-only';
-import { queryMany, queryOne } from '@/lib/postgres';
+import { queryMany, queryOne, enTransaccion } from '@/lib/postgres';
 import { cupoOcupadoSql } from '@/lib/cupo';
 import { NotFoundError, ValidationError } from '@/lib/errors';
 import { previewMovimiento, ejecutarMovimiento } from './movimiento-academico.service';
@@ -154,13 +154,17 @@ export async function aplicarAjusteMasivo(
 
   const c = await cursoPorId(cursoId);
   const delSalon = new Map((await alumnosDelSalon(c)).filter(a => a.academicaId).map(a => [a.academicaId as string, a]));
+  const ajenos = pedidos.filter(id => !delSalon.has(id));
+  if (ajenos.length) throw new ValidationError(`${ajenos.length} alumno(s) no pertenecen a este salón; no se aplicó nada.`);
 
+  // TODO O NADA: alumnos, salto del calendario y extensión del curso van en UNA
+  // transacción. Si cualquiera falla se deshace todo y el salón queda como estaba
+  // (antes un fallo a mitad dejaba unos alumnos ajustados y el calendario sin mover).
+  return enTransaccion(async () => {
   const resultados: Array<{ academicaId: string; nombre: string; ok: boolean; detalle: string }> = [];
-  // En serie: cada ajuste lee y escribe los agendamientos del alumno; en paralelo
-  // se agotaría el pool de conexiones con un salón grande.
+  // En serie: todas las consultas van por la conexión de la transacción.
   for (const id of pedidos) {
-    const al = delSalon.get(id);
-    if (!al) { resultados.push({ academicaId: id, nombre: id, ok: false, detalle: 'No pertenece a este salón' }); continue; }
+    const al = delSalon.get(id)!;
     try {
       const r = await ejecutarMovimiento(id, modulo, leccion, actor, `Salón ${c.campaign} · ${c.tipoCurso} · ${c.salon || '—'}. ${mot}`,
         { soloAdelante: !permitirRetroceso, origen: ORIGEN_AJUSTE_MASIVO });
@@ -171,24 +175,19 @@ export async function aplicarAjusteMasivo(
           : `${r.de} → ${r.a} · ${r.aprobadas} lección(es) aprobada(s)${r.evaluacionesAprobadas ? ` (incl. ${r.evaluacionesAprobadas} evaluación/es)` : ''}`,
       });
     } catch (e: any) {
-      resultados.push({ academicaId: id, nombre: al.nombre, ok: false, detalle: e?.message || 'Error' });
+      // Cualquier fallo deshace todo: se informa quién y por qué.
+      throw new ValidationError(`No se aplicó el ajuste: falló ${al.nombre} — ${e?.message || 'Error'}. El salón quedó como estaba.`);
     }
   }
   // El salón entero se reposiciona: desde su próxima sesión el calendario sigue en la
-  // lección elegida, que es la que verá el guía. Sólo si el destino queda por delante
-  // de la próxima sesión (registrarSaltoSalon lo comprueba) y SIEMPRE, también cuando
-  // se marcó "permitir retroceder": esa casilla decide qué pasa con los ALUMNOS que
-  // van más adelante, no con el calendario del salón. Antes se omitía con ella y el
-  // guía seguía viendo la lección vieja.
-  let calendario: { aplicado: boolean; desde?: string } = { aplicado: false };
-  if (resultados.some(r => r.ok)) {
-    try { calendario = await registrarSaltoSalon(cursoId, modulo, leccion, actor?.email); }
-    catch (e: any) { console.warn('[ajuste-masivo] salto de calendario:', e?.message); }
-  }
+  // lección elegida, que es la que verá el guía (adelante o atrás). Si falla, se
+  // deshace también lo de los alumnos.
+  const calendario = await registrarSaltoSalon(cursoId, modulo, leccion, actor?.email);
   return {
-    ok: resultados.filter(r => r.ok).length,
-    fail: resultados.filter(r => !r.ok).length,
+    ok: resultados.length,
+    fail: 0,
     resultados,
     calendario,
   };
+  });
 }

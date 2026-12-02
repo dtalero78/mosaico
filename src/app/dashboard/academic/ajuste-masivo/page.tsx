@@ -72,7 +72,7 @@ function AjusteMasivoContent() {
   const [textoConfirma, setTextoConfirma] = useState('')
   const [aplicando, setAplicando] = useState(false)
   const [resultados, setResultados] = useState<Resultado[] | null>(null)
-  const [calendario, setCalendario] = useState<{ aplicado: boolean; desde?: string } | null>(null)
+  const [calendario, setCalendario] = useState<{ aplicado: boolean; desde?: string; motivo?: string; sesionesCreadas?: number; nuevoFinalCurso?: string | null } | null>(null)
 
   useEffect(() => {
     fetch(API, { cache: 'no-store' }).then(r => r.json())
@@ -148,7 +148,7 @@ function AjusteMasivoContent() {
       if (!r.ok || d?.error) throw new Error(d?.error || 'No se pudo aplicar el ajuste')
       setResultados(d.resultados || [])
       setCalendario(d.calendario || null)
-      toast.success(`Ajuste aplicado a ${d.ok} alumno(s)${d.fail ? ` · ${d.fail} con error` : ''}`)
+      toast.success(`Ajuste aplicado a ${d.ok} alumno(s)`)
       // La lista vuelve a leerse: así se ve la posición nueva de cada alumno.
       setAlumnos(await cargarAlumnos(cursoId))
       setPreviewHecho(false); setMarcados(new Set()); setConfirmo(false); setTextoConfirma(''); setMotivo('')
@@ -378,8 +378,8 @@ function AjusteMasivoContent() {
             <p className={`text-sm mb-3 rounded-lg px-3 py-2 border ${calendario.aplicado
               ? 'bg-green-50 border-green-200 text-green-800' : 'bg-amber-50 border-amber-200 text-amber-800'}`}>
               {calendario.aplicado
-                ? `Calendario del salón actualizado: desde la sesión del ${calendario.desde} el guía verá esta lección.`
-                : 'El calendario del salón no cambió: ya iba en esa lección.'}
+                ? `Calendario del salón actualizado: desde la sesión del ${calendario.desde} el guía verá esta lección.${calendario.sesionesCreadas ? ` Se agregaron ${calendario.sesionesCreadas} sesión(es) al final del curso (termina el ${calendario.nuevoFinalCurso}).` : ''}`
+                : `El calendario del salón no cambió: ${calendario.motivo || 'sin detalle'}`}
             </p>
           )}
           <ul className="space-y-1 text-sm">

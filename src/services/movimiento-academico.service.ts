@@ -92,7 +92,11 @@ function planificar(aca: Aca, bookings: Bk[], targetModulo: string, targetLeccio
       // Sólo se aprueban las sesiones que YA ocurrieron: una que el salón aún no dicta
       // debe llegar limpia al guía para que marque su asistencia de verdad.
       const ahora = Date.now();
-      aAprobar = conOrden.filter(b => ultimo(b) < targetOrder && !isAprobada(b) && (!b.dia || new Date(b.dia).getTime() <= ahora));
+      // Sólo el tramo que se salta: DESDE la lección actual hasta la anterior al
+      // destino (24→27 aprueba 24, 25 y 26; la 27 queda pendiente). Las lecciones
+      // anteriores a la actual que el alumno no aprobó NO se tocan.
+      const desde = currentOrder as number;
+      aAprobar = conOrden.filter(b => (b.lo as number) >= desde && ultimo(b) < targetOrder && !isAprobada(b) && (!b.dia || new Date(b.dia).getTime() <= ahora));
     } else if (direction === 'atras') {
       aDesaprobar = conOrden.filter(b => ultimo(b) >= targetOrder && isAprobada(b));
     }
