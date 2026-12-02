@@ -262,9 +262,20 @@ export default function NivelacionesHistorialTab({ refreshKey = 0, onMoved }: {
             <button type="button" onClick={exportar} disabled={!rows.length}
               className="px-3 py-2 text-sm bg-green-100 text-green-700 rounded-lg hover:bg-green-200 disabled:opacity-50 font-medium">Exportar CSV</button>
           </PermissionGuard>
-          <span className="ml-auto text-sm text-gray-500">
-            Total: <span className="font-semibold text-gray-700">{rows.length}</span>
-          </span>
+          <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500">
+            {[
+              { l: 'Confirmaron', n: rows.filter(r => r.confirmadoEn && r.confirmadoPor !== 'SERVICIO').length, c: 'text-green-700' },
+              { l: 'Confirmadas por Servicio', n: rows.filter(r => r.confirmadoEn && r.confirmadoPor === 'SERVICIO').length, c: 'text-teal-700' },
+              { l: 'Sin confirmar', n: rows.filter(r => !r.confirmadoEn).length, c: 'text-gray-700' },
+              { l: 'Realizadas', n: rows.filter(r => r.estado === 'REALIZADA').length, c: 'text-green-700' },
+              { l: 'No asistieron', n: rows.filter(r => (r.estado || '').startsWith('NO_ASISTIO')).length, c: 'text-red-700' },
+            ].map(s => (
+              <span key={s.l}>{s.l}: <span className={`font-semibold ${s.c}`}>{s.n}</span></span>
+            ))}
+            <span>
+              Total: <span className="font-semibold text-gray-700">{rows.length}</span>
+            </span>
+          </div>
         </div>
       </div>
 
