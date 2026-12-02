@@ -396,6 +396,36 @@ export function ControlHorasContent({
     return cells
   }, [year, month])
 
+  // Total por semana (una por fila del calendario): horas de las clases vigentes
+  // de esa semana. Un evento compartido entre cursos cuenta una sola vez y en un
+  // grupo manda el hermano más largo, igual que en los totales del mes.
+  const weekTotals = useMemo(() => {
+    const out: Array<{ horas: number; clases: number; admin: number }> = []
+    // Horas administrativas y asignadas del guía (ADMIN_EVENTS), por día local.
+    const adminPorDia = new Map<string, number>()
+    adminEventsList.forEach(e => {
+      const d = new Date(e.fechaInicio)
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      adminPorDia.set(k, (adminPorDia.get(k) ?? 0) + Number(e.horas || 0))
+    })
+    for (let i = 0; i < calendarCells.length; i += 7) {
+      const grupos = new Map<string, number>()
+      let admin = 0
+      calendarCells.slice(i, i + 7).forEach(cell => {
+        if (cell.day === null) return
+        admin += adminPorDia.get(cell.key) ?? 0
+        ;(cardsByDay.get(cell.key) ?? []).forEach(c => {
+          if (c.kind !== 'vigente') return
+          const key = c.eventoCompartidoId || c.eventoId
+          grupos.set(key, Math.max(grupos.get(key) ?? 0, Number(c.horas ?? 1)))
+        })
+      })
+      const clasesH = Array.from(grupos.values()).reduce((a, b) => a + b, 0)
+      out.push({ horas: clasesH + admin, clases: grupos.size, admin })
+    }
+    return out
+  }, [calendarCells, cardsByDay, adminEventsList])
+
   return (
     <div className={embedded ? '' : 'max-w-7xl mx-auto p-6'}>
       {/* Header adaptativo según rol (oculto en modo embebido — el panel ya lo trae):
@@ -525,14 +555,16 @@ export function ControlHorasContent({
       ) : (
         <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
           {/* Header de días */}
-          <div className="grid grid-cols-7 bg-gray-50 border-b border-gray-200">
+          <div className="grid grid-cols-[repeat(7,minmax(0,1fr))_96px] bg-gray-50 border-b border-gray-200">
             {WEEKDAYS_ES.map(d => (
               <div key={d} className="px-2 py-2 text-center text-xs font-semibold text-gray-700">{d}</div>
             ))}
+            <div className="px-2 py-2 text-center text-xs font-semibold text-indigo-700">Total semana</div>
           </div>
           {/* Grid de celdas */}
-          <div className="grid grid-cols-7">
-            {calendarCells.map(cell => {
+          <div className="grid grid-cols-[repeat(7,minmax(0,1fr))_96px]">
+            {calendarCells.flatMap((cell, idx) => {
+              const celda = (() => {
               if (cell.day === null) {
                 return <div key={cell.key} className="min-h-[110px] bg-gray-50 border-r border-b border-gray-100" />
               }
@@ -562,6 +594,16 @@ export function ControlHorasContent({
                   </div>
                 </div>
               )
+              })()
+              if (idx % 7 !== 6) return [celda]
+              const w = weekTotals[Math.floor(idx / 7)]
+              return [celda, (
+                <div key={`total-${idx}`} className="min-h-[110px] p-1.5 border-b border-gray-100 bg-indigo-50/60 flex flex-col items-center justify-center text-center">
+                  <div className="text-lg font-bold text-indigo-700">{formatHoras(w?.horas ?? 0)} h</div>
+                  <div className="text-[10px] text-indigo-600">{w?.clases ?? 0} clase(s)</div>
+                  {(w?.admin ?? 0) > 0 && <div className="text-[10px] text-violet-600">incl. {formatHoras(w.admin)} h admin/asignadas</div>}
+                </div>
+              )]
             })}
           </div>
         </div>
