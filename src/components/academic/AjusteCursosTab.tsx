@@ -336,7 +336,7 @@ export default function AjusteCursosTab({
                 {trabajando && !preview ? 'Calculando…' : 'Ver efecto'}
               </button>
 
-              {modalError && <div className="p-3 rounded-md text-sm bg-red-50 border border-red-200 text-red-700">{modalError}</div>}
+              {modalError && <div className="p-3 rounded-md text-sm bg-red-50 border border-red-200 text-red-700 whitespace-pre-line">{modalError}</div>}
 
               {preview && (
                 <div className={`rounded-lg border p-4 text-sm space-y-3 ${modal.accion === 'cierre' ? 'border-red-200 bg-red-50' : 'border-primary-200 bg-primary-50'}`}>

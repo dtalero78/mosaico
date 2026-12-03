@@ -187,9 +187,67 @@ async function alumnosActivosDelCurso(cursoId: string): Promise<{ _id: string; n
   )).rows;
 }
 
+const fechaCorta = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+};
+const resumirFechas = (fs: string[]) =>
+  fs.slice(0, 6).map(fechaCorta).join(', ') + (fs.length > 6 ? ` y ${fs.length - 6} más` : '');
+
+/**
+ * Lo que el curso tiene sin gestionar: sesiones ya ocurridas que el guía no
+ * registró e informes semanales del Reporte Académico sin cerrar (misma llave que
+ * «Reporte Académico sin gestión»: curso + salón + campaña + lunes de la semana).
+ *
+ * El cierre se BLOQUEA mientras haya algo: al cerrar, los alumnos se inactivan y
+ * sueltan el asiento, y desde ese momento el panel de la sesión y el Reporte
+ * Académico ya no los listan — el guía no podría registrar lo que falta.
+ */
+async function pendientesDelCurso(c: CursoRow) {
+  const sesiones = (await query<{ fecha: string }>(
+    `SELECT (c."dia" AT TIME ZONE '${TZ_OPERACION}')::date::text AS fecha
+       FROM "CALENDARIO" c
+      WHERE c."cursoCampaignId" = $1 AND c."dia" < NOW() AND c."sesionCerrada" IS NOT TRUE
+      ORDER BY c."dia"`,
+    [c._id]
+  )).rows.map((r) => r.fecha);
+  const informes = (await query<{ semana: string }>(
+    `SELECT DISTINCT date_trunc('week', c."dia")::date::text AS semana
+       FROM "CALENDARIO" c
+      WHERE c."cursoCampaignId" = $1 AND c."dia" < NOW()
+        AND NOT EXISTS (
+          SELECT 1 FROM "REPORTE_ACADEMICO_CIERRE" ci
+           WHERE ci."curso" = $2 AND ci."salon" IS NOT DISTINCT FROM $3 AND ci."campaign" = $4
+             AND ci."semanaInicio" = date_trunc('week', c."dia")::date
+             AND ci."estado" IN ('CERRADO_GUIA','DEFINITIVO'))
+      ORDER BY 1`,
+    [c._id, c.tipoCurso, c.salon, c.campaign]
+  )).rows.map((r) => r.semana);
+  return { sesiones, informes };
+}
+
 export async function planCierre(cursoId: string, fecha: string) {
   validarFecha(fecha, 'Fecha de cierre');
   const grupo = await cursoYGrupo(cursoId);
+
+  const bloqueos: string[] = [];
+  for (const c of grupo) {
+    const p = await pendientesDelCurso(c);
+    if (!p.sesiones.length && !p.informes.length) continue;
+    const partes: string[] = [];
+    if (p.sesiones.length) partes.push(`• ${p.sesiones.length} sesión(es) sin registrar: ${resumirFechas(p.sesiones)}`);
+    if (p.informes.length) partes.push(`• ${p.informes.length} informe(s) del Reporte Académico sin cerrar, semanas del ${resumirFechas(p.informes)}`);
+    bloqueos.push(`${nombreCurso(c)}${c.guiaNombre ? ` (guía ${c.guiaNombre})` : ''}:\n${partes.join('\n')}`);
+  }
+  if (bloqueos.length) {
+    throw new ValidationError(
+      `No se puede cerrar el curso: tiene gestiones pendientes.\n\n${bloqueos.join('\n\n')}\n\n` +
+      'Al cerrar, los alumnos se inactivan y dejan de aparecer en la sesión y en el Reporte Académico, ' +
+      'así que el guía ya no podría registrarlas. Resuélvelas antes: el guía, con la casilla «Autoriza» de ' +
+      'Académico › Procesos sin gestión, o Coordinación directamente.'
+    );
+  }
+
   const cursos = [];
   for (const c of grupo) {
     const evs = await eventosDelCurso(c._id);
