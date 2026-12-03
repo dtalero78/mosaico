@@ -2,6 +2,9 @@
  * Cierre administrativo en bloque de las sesiones sin registrar anteriores a una fecha.
  *
  * Uso: node scripts/cierre-masivo-sesiones.js [--hasta=2026-10-01] [--actor=admin@mosaico.com] [--apply]
+ *      node scripts/cierre-masivo-sesiones.js --solo-cursos-cerrados [--apply]
+ *        → sólo las sesiones ya ocurridas de cursos CERRADOS (su final y su última
+ *          clase ya pasaron, hora de Chile); --hasta pasa a ser hoy.
  *
  * Reglas (decididas con el usuario, 30-nov-2026):
  *   - Se cierran TODOS los eventos de CALENDARIO con dia < hasta (hora de Chile) y
@@ -22,7 +25,17 @@ const { Client } = require('pg');
 const crypto = require('crypto');
 
 const arg = (k, d) => (process.argv.find(a => a.startsWith(`--${k}=`)) || '').split('=')[1] || d;
-const HASTA = arg('hasta', '2026-10-01');
+const SOLO_CERRADOS = process.argv.includes('--solo-cursos-cerrados');
+const HOY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+const HASTA = SOLO_CERRADOS ? arg('hasta', HOY) : arg('hasta', '2026-10-01');
+// Curso cerrado = su finalCurso y su última clase ya pasaron (la última clase puede
+// caer después del final por los festivos corridos).
+const FILTRO_CERRADOS = `AND c."cursoCampaignId" IN (
+    SELECT cc."_id" FROM "CURSOS_CAMPAIGN" cc
+     WHERE GREATEST(cc."finalCurso",
+             (SELECT MAX((x."dia" AT TIME ZONE 'America/Santiago')::date) FROM "CALENDARIO" x WHERE x."cursoCampaignId" = cc."_id"))
+           < (NOW() AT TIME ZONE 'America/Santiago')::date)`;
+const ETIQUETA = SOLO_CERRADOS ? 'sesiones de cursos ya cerrados' : `sesiones anteriores al ${HASTA}`;
 const ACTOR = arg('actor', 'admin@mosaico.com');
 const APPLY = process.argv.includes('--apply');
 const TZ = 'America/Santiago';
@@ -54,15 +67,21 @@ function duracion(ev) {
          FROM "CALENDARIO" c
         WHERE c."dia" < ($1::date)::timestamp AT TIME ZONE '${TZ}'
           AND c."sesionCerrada" IS NOT TRUE
-        FOR UPDATE`, [HASTA]);
+          ${SOLO_CERRADOS ? FILTRO_CERRADOS : ''}
+        FOR UPDATE OF c`, [HASTA]);
     const ids = eventos.map(e => e._id);
 
     const { rows: bks } = await c.query(
       `SELECT b."_id", COALESCE(b."eventoId", b."idEvento") AS ev, b."studentId", b."asistio", b."asistencia",
-              b."cancelo", (a."estadoInactivo" IS TRUE) AS inactivo
+              b."cancelo",
+              -- En cursos cerrados, quien quedó inactivo SÓLO por el cierre del curso
+              -- (Ajuste Cursos › Cierre) estaba activo cuando se dictó la clase.
+              (a."estadoInactivo" IS TRUE
+                AND NOT ($2::boolean AND COALESCE(p."suspenddata"->>'motivo','') LIKE 'Curso cerrado en Ajuste Cursos%')) AS inactivo
          FROM "ACADEMICA_BOOKINGS" b
          LEFT JOIN "ACADEMICA" a ON a."_id" = b."studentId"
-        WHERE (b."eventoId" = ANY($1) OR b."idEvento" = ANY($1)) AND b."cancelo" IS NOT TRUE`, [ids]);
+         LEFT JOIN "PEOPLE" p ON p."_id" = COALESCE(a."peopleId", a."studentId")
+        WHERE (b."eventoId" = ANY($1) OR b."idEvento" = ANY($1)) AND b."cancelo" IS NOT TRUE`, [ids, SOLO_CERRADOS]);
 
     const porEv = new Map(ids.map(id => [id, []]));
     for (const b of bks) porEv.get(b.ev)?.push(b);
@@ -91,7 +110,7 @@ function duracion(ev) {
       agendamientosMarcados: aMarcar.length,
       alumnosMarcados: new Set(aMarcar.map(b => b.studentId)).size,
     };
-    console.log(APPLY ? 'APLICANDO' : 'ENSAYO (sin --apply no se escribe nada)', { hasta: HASTA, actor: ACTOR });
+    console.log(APPLY ? 'APLICANDO' : 'ENSAYO (sin --apply no se escribe nada)', { hasta: HASTA, soloCursosCerrados: SOLO_CERRADOS, actor: ACTOR });
     console.table([resumen]);
     console.log('Muestra Time Out:', plan.slice(0, 5).map(p => `${p.ev.tipo} ${new Date(p.ev.dia).toISOString()} → ${p.timeout} (${p.motivo})`));
 
@@ -102,7 +121,7 @@ function duracion(ev) {
        VALUES ($1,'CIERRE_MASIVO_SESIONES',$2,$3,$4,'Super Admin',$5,NOW())`,
       [crypto.randomUUID(),
        JSON.stringify({ eventos, bookingsMarcados: aMarcar.map(b => ({ _id: b._id, asistio: b.asistio, asistencia: b.asistencia })) }),
-       `Cierre administrativo en bloque de sesiones anteriores al ${HASTA}`, ACTOR, JSON.stringify(resumen)]);
+       `Cierre administrativo en bloque de ${ETIQUETA}`, ACTOR, JSON.stringify(resumen)]);
 
     await c.query(
       `UPDATE "CALENDARIO" c
@@ -112,7 +131,7 @@ function duracion(ev) {
          FROM unnest($1::text[], $2::text[], $3::text[]) AS u(id, motivo, timeout)
         WHERE c."_id" = u.id AND c."sesionCerrada" IS NOT TRUE`,
       [plan.map(p => p.ev._id), plan.map(p => p.motivo), plan.map(p => p.timeout),
-       `Cierre administrativo en bloque (sesiones anteriores al ${HASTA}) — Super Admin (${ACTOR}).`]);
+       `Cierre administrativo en bloque (${ETIQUETA}) — Super Admin (${ACTOR}).`]);
 
     if (aMarcar.length) {
       await c.query(

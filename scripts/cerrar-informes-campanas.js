@@ -25,6 +25,8 @@
  *   node scripts/cerrar-informes-campanas.js --excepto=AGOSTO172026M --por=correo@x.com
  *   node scripts/cerrar-informes-campanas.js --excepto=AGOSTO172026M --por=correo@x.com --apply
  *   node scripts/cerrar-informes-campanas.js --campanas=ABRIL132026M,JUNIO082026M --por=... --apply
+ *   node scripts/cerrar-informes-campanas.js --solo-cursos-cerrados --por=... --apply
+ *     → sólo los informes de cursos CERRADOS (su final y su última clase ya pasaron).
  */
 const { Pool } = require('pg');
 const crypto = require('crypto');
@@ -38,9 +40,10 @@ const APPLY = process.argv.includes('--apply');
 const EXCEPTO = (arg('excepto') || '').split(',').map((s) => s.trim()).filter(Boolean);
 const CAMPANAS = (arg('campanas') || '').split(',').map((s) => s.trim()).filter(Boolean);
 const POR = (arg('por') || '').trim();
+const SOLO_CERRADOS = process.argv.includes('--solo-cursos-cerrados');
 
-if (!EXCEPTO.length && !CAMPANAS.length) {
-  console.error('Falta --excepto=CAMPAÑA[,...] o --campanas=CAMPAÑA[,...]');
+if (!EXCEPTO.length && !CAMPANAS.length && !SOLO_CERRADOS) {
+  console.error('Falta --excepto=CAMPAÑA[,...], --campanas=CAMPAÑA[,...] o --solo-cursos-cerrados');
   process.exit(1);
 }
 if (APPLY && !POR) {
@@ -68,6 +71,9 @@ const SQL_PENDIENTES = `
        AND UPPER(COALESCE(cc."tipoCurso",'')) <> 'IMPULSA'
        AND ($1::text[] IS NULL OR cc."campaign" = ANY($1::text[]))
        AND ($2::text[] IS NULL OR NOT (cc."campaign" = ANY($2::text[])))
+       AND (NOT $3::boolean OR GREATEST(cc."finalCurso",
+             (SELECT MAX((x."dia" AT TIME ZONE 'America/Santiago')::date) FROM "CALENDARIO" x WHERE x."cursoCampaignId" = cc."_id"))
+           < (NOW() AT TIME ZONE 'America/Santiago')::date)
      GROUP BY 1,2,3,4
   )
   SELECT s.* FROM semanas s
@@ -80,7 +86,7 @@ const SQL_PENDIENTES = `
 
 (async () => {
   const params = [CAMPANAS.length ? CAMPANAS : null, EXCEPTO.length ? EXCEPTO : null];
-  const { rows } = await pool.query(SQL_PENDIENTES, params);
+  const { rows } = await pool.query(SQL_PENDIENTES, [...params, SOLO_CERRADOS]);
 
   const porCampana = {};
   for (const r of rows) porCampana[r.campaign] = (porCampana[r.campaign] || 0) + 1;
@@ -128,7 +134,7 @@ const SQL_PENDIENTES = `
     client.release();
   }
 
-  const { rows: quedan } = await pool.query(SQL_PENDIENTES, params);
+  const { rows: quedan } = await pool.query(SQL_PENDIENTES, [...params, SOLO_CERRADOS]);
   console.log(`\n✓ Cerrados ${escritos}. Pendientes que quedan en ese alcance: ${quedan.length}\n`);
   await pool.end();
 })().catch((e) => { console.error('ERROR:', e.message); process.exit(1); });
