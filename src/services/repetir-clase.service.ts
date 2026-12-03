@@ -223,8 +223,8 @@ export async function extenderCursoSiFaltan(cursoCampaignId: string, totalLeccio
       for (const st of students) {
         await query(
           `INSERT INTO "ACADEMICA_BOOKINGS" ("_id","eventoId","idEvento","studentId","idEstudiante","primerNombre","primerApellido","numeroId","celular","plataforma","nivel","step","advisor","fecha","fechaEvento","hora","tipo","tipoEvento","nombreEvento","tituloONivel","asistio","asistencia","participacion","noAprobo","cancelo","agendadoPor","fechaAgendamiento","origen","_createdDate","_updatedDate")
-           VALUES ($1,$2,$2,$3,$3,$4,$5,$6,$7,$8,$9,NULL,$10,$11,$11,$12,'SESSION','SESSION',$13,$13,false,false,false,false,false,'Sistema (extensión por ajuste)',NOW(),'POSTGRES',NOW(),NOW())`,
-          [ids.booking(), eid, st.acaid, st.primerNombre || null, st.primerApellido || null, st.numeroId || null, st.celular || null, st.plataforma || null, ev.tipoCurso, ev.advisor || null, `${fecha} ${hora}:00`, hora, titulo]);
+           VALUES ($1,$2,$2,$3,$3,$4,$5,$6,$7,$8,$9,NULL,$10,$11::date,($14::timestamp AT TIME ZONE 'America/Santiago'),$12,'SESSION','SESSION',$13,$13,false,false,false,false,false,'Sistema (extensión por ajuste)',NOW(),'POSTGRES',NOW(),NOW())`,
+          [ids.booking(), eid, st.acaid, st.primerNombre || null, st.primerApellido || null, st.numeroId || null, st.celular || null, st.plataforma || null, ev.tipoCurso, ev.advisor || '', fecha, hora, titulo, `${fecha} ${hora}:00`]);
       }
       creadas++; final = fecha;
     }
@@ -347,8 +347,8 @@ export async function autorizarRepetir(eventoId: string, comentario: string, aut
       for (const st of students) {
         await query(
           `INSERT INTO "ACADEMICA_BOOKINGS" ("_id","eventoId","idEvento","studentId","idEstudiante","primerNombre","primerApellido","numeroId","celular","plataforma","nivel","step","advisor","fecha","fechaEvento","hora","tipo","tipoEvento","nombreEvento","tituloONivel","asistio","asistencia","participacion","noAprobo","cancelo","agendadoPor","fechaAgendamiento","origen","_createdDate","_updatedDate")
-           VALUES ($1,$2,$2,$3,$3,$4,$5,$6,$7,$8,$9,NULL,$10,$11,$11,$12,'SESSION','SESSION',$13,$13,false,false,false,false,false,'Sistema (repetir lección)',NOW(),'POSTGRES',NOW(),NOW())`,
-          [ids.booking(), eid, st.acaid, st.primerNombre || null, st.primerApellido || null, st.numeroId || null, st.celular || null, st.plataforma || null, ev.tipoCurso, ev.advisor || null, `${fecha} ${hora}:00`, hora, titulo]
+           VALUES ($1,$2,$2,$3,$3,$4,$5,$6,$7,$8,$9,NULL,$10,$11::date,($14::timestamp AT TIME ZONE 'America/Santiago'),$12,'SESSION','SESSION',$13,$13,false,false,false,false,false,'Sistema (repetir lección)',NOW(),'POSTGRES',NOW(),NOW())`,
+          [ids.booking(), eid, st.acaid, st.primerNombre || null, st.primerApellido || null, st.numeroId || null, st.celular || null, st.plataforma || null, ev.tipoCurso, ev.advisor || '', fecha, hora, titulo, `${fecha} ${hora}:00`]
         );
       }
       sesionesCreadas++;
