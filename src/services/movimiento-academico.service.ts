@@ -1,6 +1,7 @@
 import 'server-only';
 import { query, queryOne, queryMany } from '@/lib/postgres';
 import { NotFoundError, ValidationError } from '@/lib/errors';
+import { ids } from '@/lib/id-generator';
 import { EVALUACION_STEP } from './repetir-clase.service';
 import { esModuloEvaluacion } from '@/lib/evaluacion';
 
@@ -36,7 +37,10 @@ interface Bk {
   dia: string | null;
 }
 
-async function cargar(academicaId: string): Promise<{ aca: Aca; bookings: Bk[] }> {
+/** Lección dada por vista en un ajuste sin sesión donde marcarla (LECCIONES_AJUSTE). */
+interface LecAjuste { _id: string; modulo: string; leccion: string; orden: number | null }
+
+async function cargar(academicaId: string): Promise<{ aca: Aca; bookings: Bk[]; ajustes: LecAjuste[] }> {
   const aca = await queryOne<Aca>(
     `SELECT "_id","numeroId","curso","nivel","step" FROM "ACADEMICA" WHERE "_id"=$1`, [academicaId]
   );
@@ -50,11 +54,14 @@ async function cargar(academicaId: string): Promise<{ aca: Aca; bookings: Bk[] }
      WHERE (b."idEstudiante"=$1 OR b."studentId"=$1) AND c."sesionLeccion" IS NOT NULL`,
     [academicaId]
   );
-  return { aca, bookings };
+  const ajustes = await queryMany<LecAjuste>(
+    `SELECT "_id","modulo","leccion","orden" FROM "LECCIONES_AJUSTE" WHERE "academicaId"=$1`, [academicaId]
+  );
+  return { aca, bookings, ajustes };
 }
 
 /** Calcula el plan (sin escribir). */
-function planificar(aca: Aca, bookings: Bk[], targetModulo: string, targetLeccion: string) {
+function planificar(aca: Aca, bookings: Bk[], targetModulo: string, targetLeccion: string, ajustes: LecAjuste[] = []) {
   const bloqueadoWelcome = !aca.curso || aca.curso === 'WELCOME';
 
   const conOrden = bookings.filter(b => b.lo != null);
@@ -86,19 +93,47 @@ function planificar(aca: Aca, bookings: Bk[], targetModulo: string, targetLeccio
     : targetOrder > currentOrder ? 'adelante'
     : targetOrder < currentOrder ? 'atras' : 'igual';
 
+  // Regla del usuario (dic-2026):
+  //  - ADELANTE 24→27 (aunque la 24 aún no se dicte): la 24, 25 y 26 quedan con
+  //    asistencia; la 27, el destino, no. Las anteriores a la 24 no se tocan.
+  //    Donde hay una sesión YA dictada se marca su agendamiento. Donde la sesión
+  //    aún no ocurre no se toca el agendamiento —al saltar el calendario esa
+  //    sesión pasa a ser la 27, 28…— y la lección se registra en LECCIONES_AJUSTE.
+  //  - ATRÁS 28→25: de la 25 a la 28 quedan sin asistencia (agendamientos
+  //    des-aprobados y lecciones de ajuste borradas).
+  //  - Las evaluaciones del tramo siguen la misma regla que las lecciones.
   let aAprobar: Bk[] = [], aDesaprobar: Bk[] = [];
+  const aRegistrar: Array<{ modulo: string; leccion: string; orden: number }> = [];
+  let aBorrarAjuste: LecAjuste[] = [];
   if (targetOrder != null) {
+    const ahora = Date.now();
+    const pasada = (b: Bk) => !b.dia || new Date(b.dia).getTime() <= ahora;
     if (direction === 'adelante') {
-      // Sólo se aprueban las sesiones que YA ocurrieron: una que el salón aún no dicta
-      // debe llegar limpia al guía para que marque su asistencia de verdad.
-      const ahora = Date.now();
-      // Sólo el tramo que se salta: DESDE la lección actual hasta la anterior al
-      // destino (24→27 aprueba 24, 25 y 26; la 27 queda pendiente). Las lecciones
-      // anteriores a la actual que el alumno no aprobó NO se tocan.
       const desde = currentOrder as number;
-      aAprobar = conOrden.filter(b => (b.lo as number) >= desde && ultimo(b) < targetOrder && !isAprobada(b) && (!b.dia || new Date(b.dia).getTime() <= ahora));
+      aAprobar = conOrden.filter(b => pasada(b) && ultimo(b) >= desde && ultimo(b) < targetOrder && !isAprobada(b));
+      // Posiciones del tramo cubiertas por una sesión ya dictada (marcada aquí o antes).
+      const cubiertas = new Set<number>();
+      for (const b of conOrden) {
+        if (!pasada(b) || ultimo(b) >= targetOrder) continue;
+        for (let k = b.lo as number; k <= ultimo(b); k++) cubiertas.add(k);
+      }
+      // Nombre de cada posición: lo dice cualquier agendamiento del alumno (las
+      // sesiones futuras todavía llevan su lección antes del salto).
+      const nombre = new Map<number, { modulo: string; leccion: string }>();
+      for (const b of conOrden) {
+        if (b.sm && b.sl && !nombre.has(b.lo as number)) nombre.set(b.lo as number, { modulo: b.sm, leccion: b.sl });
+        if (b.sm2 && b.sl2 && !nombre.has((b.lo as number) + 1)) nombre.set((b.lo as number) + 1, { modulo: b.sm2, leccion: b.sl2 });
+      }
+      const yaRegistradas = new Set(ajustes.map(a => `${norm(a.modulo)}||${norm(a.leccion)}`));
+      for (let k = desde; k < targetOrder; k++) {
+        if (cubiertas.has(k)) continue;
+        const n = nombre.get(k);
+        if (!n || yaRegistradas.has(`${norm(n.modulo)}||${norm(n.leccion)}`)) continue;
+        aRegistrar.push({ ...n, orden: k });
+      }
     } else if (direction === 'atras') {
       aDesaprobar = conOrden.filter(b => ultimo(b) >= targetOrder && isAprobada(b));
+      aBorrarAjuste = ajustes.filter(a => a.orden != null && a.orden >= targetOrder);
     }
   }
   // Evaluación = la declarada en NIVELES (su módulo lo es) o la sintética legacy.
@@ -106,20 +141,21 @@ function planificar(aca: Aca, bookings: Bk[], targetModulo: string, targetLeccio
     esModuloEvaluacion(b.sm) || norm(b.sl) === EVAL_NORM ||
     (!!b.sl2 && (esModuloEvaluacion(b.sm2) || norm(b.sl2) === EVAL_NORM));
 
+  const esEvalNombre = (m: string, l: string) => esModuloEvaluacion(m) || norm(l) === EVAL_NORM;
   return {
     bloqueadoWelcome, targetOrder, currentOrder, direction,
-    aprobar: aAprobar.length,
-    aprobarEval: aAprobar.filter(esEval).length,
-    perder: aDesaprobar.length,
-    perderEval: aDesaprobar.filter(esEval).length,
-    _aAprobar: aAprobar, _aDesaprobar: aDesaprobar,
+    aprobar: aAprobar.length + aRegistrar.length,
+    aprobarEval: aAprobar.filter(esEval).length + aRegistrar.filter(r => esEvalNombre(r.modulo, r.leccion)).length,
+    perder: aDesaprobar.length + aBorrarAjuste.length,
+    perderEval: aDesaprobar.filter(esEval).length + aBorrarAjuste.filter(r => esEvalNombre(r.modulo, r.leccion)).length,
+    _aAprobar: aAprobar, _aDesaprobar: aDesaprobar, _aRegistrar: aRegistrar, _aBorrarAjuste: aBorrarAjuste,
   };
 }
 
 /** Vista previa del impacto (para la confirmación del modal). */
 export async function previewMovimiento(academicaId: string, targetModulo: string, targetLeccion: string) {
-  const { aca, bookings } = await cargar(academicaId);
-  const p = planificar(aca, bookings, targetModulo, targetLeccion);
+  const { aca, bookings, ajustes } = await cargar(academicaId);
+  const p = planificar(aca, bookings, targetModulo, targetLeccion, ajustes);
   return {
     bloqueadoWelcome: p.bloqueadoWelcome,
     actual: { campaign: null as string | null, curso: aca.curso, modulo: aca.nivel, leccion: aca.step, orden: p.currentOrder },
@@ -140,11 +176,11 @@ export async function ejecutarMovimiento(
   // previa vieja no puede colar un retroceso.
   opts: { soloAdelante?: boolean; origen?: string } = {}
 ) {
-  const { aca, bookings } = await cargar(academicaId);
+  const { aca, bookings, ajustes } = await cargar(academicaId);
   if (!aca.curso || aca.curso === 'WELCOME') {
     throw new ValidationError('El alumno está en el puente WELCOME; promuévelo a su curso real antes de moverlo.');
   }
-  const p = planificar(aca, bookings, targetModulo, targetLeccion);
+  const p = planificar(aca, bookings, targetModulo, targetLeccion, ajustes);
   if (p.targetOrder == null) {
     throw new ValidationError(`La lección "${targetModulo} · ${targetLeccion}" no está en la secuencia del alumno.`);
   }
@@ -165,6 +201,10 @@ export async function ejecutarMovimiento(
     bid: b.bid, modulo: b.sm, leccion: b.sl, orden: b.lo,
     asistio: b.asistio, asistencia: b.asistencia, noAprobo: b.noAprobo, movimientoAcademico: b.movimientoAcademico,
   }));
+  const leccionesAjuste = {
+    registradas: p._aRegistrar.map(r => ({ modulo: r.modulo, leccion: r.leccion, orden: r.orden })),
+    borradas: p._aBorrarAjuste.map(r => ({ modulo: r.modulo, leccion: r.leccion, orden: r.orden })),
+  };
 
   // ADELANTE: aprobar (solo los que no estaban aprobados) con marca de movimiento.
   if (p._aAprobar.length) {
@@ -185,6 +225,20 @@ export async function ejecutarMovimiento(
     );
   }
 
+  // Lecciones saltadas sin sesión donde marcarlas → LECCIONES_AJUSTE.
+  for (const r of p._aRegistrar) {
+    await query(
+      `INSERT INTO "LECCIONES_AJUSTE" ("_id","academicaId","modulo","leccion","orden","origen","motivo","realizadoPor")
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT ("academicaId","modulo","leccion") DO NOTHING`,
+      [ids.comment(), academicaId, r.modulo, r.leccion, r.orden, etiqueta, motivo || null, actor?.email || null]
+    );
+  }
+  // ATRÁS: las lecciones de ajuste desde el destino en adelante se pierden.
+  if (p._aBorrarAjuste.length) {
+    await query(`DELETE FROM "LECCIONES_AJUSTE" WHERE "_id" = ANY($1)`, [p._aBorrarAjuste.map(a => a._id)]);
+  }
+
   // Nueva posición del alumno.
   const histEntry = JSON.stringify([{
     fecha: new Date().toISOString(),
@@ -199,6 +253,7 @@ export async function ejecutarMovimiento(
     realizadoPor: actor?.email || 'system',
     realizadoPorNombre: actor?.nombre || null,
     snapshot,
+    leccionesAjuste,
   }]);
   await query(
     `UPDATE "ACADEMICA"
@@ -207,23 +262,24 @@ export async function ejecutarMovimiento(
             "_updatedDate"=NOW()
       WHERE "_id"=$1`,
     [academicaId, targetModulo, targetLeccion, histEntry]
-  ).catch(async () => {
-    await query(`UPDATE "ACADEMICA" SET "nivel"=$2, "step"=$3, "_updatedDate"=NOW() WHERE "_id"=$1`, [academicaId, targetModulo, targetLeccion]);
-  });
+  );
   if (aca.numeroId) {
     await query(
       `UPDATE "PEOPLE" SET "nivel"=$2, "step"=$3, "_updatedDate"=NOW() WHERE "numeroId"=$1 AND "tipoUsuario"='BENEFICIARIO'`,
       [aca.numeroId, targetModulo, targetLeccion]
-    ).catch(() => {});
+    );
   }
   // Comentario en PEOPLE (traza).
   if (aca.numeroId) {
     const texto = `[${etiqueta}] ${aca.nivel} · ${aca.step} → ${targetModulo} · ${targetLeccion} (${p.direction}; +${p.aprobar} aprobadas / -${p.perder} des-aprobadas).${motivo ? ' ' + motivo : ''} Por: ${actor?.nombre || actor?.email || 'system'}`;
+    // PEOPLE.comentarios es TEXT que guarda un text[] (mismo patrón de Cambio
+    // Académico). Antes se escribía como jsonb: fallaba y el .catch lo tragaba, así
+    // que el comentario nunca quedaba; dentro de una transacción además la abortaría.
     await query(
-      `UPDATE "PEOPLE" SET "comentarios" = COALESCE("comentarios",'[]'::jsonb) || $2::jsonb, "_updatedDate"=NOW()
+      `UPDATE "PEOPLE" SET "comentarios" = array_append(COALESCE("comentarios"::text[], ARRAY[]::text[]), $2)::text, "_updatedDate"=NOW()
         WHERE "numeroId"=$1 AND "tipoUsuario"='BENEFICIARIO'`,
-      [aca.numeroId, JSON.stringify([{ texto, areaRemitente: 'Académico', areaDestinatario: 'General', fecha: new Date().toISOString(), autor: actor?.nombre || actor?.email || 'system' }])]
-    ).catch(() => {});
+      [aca.numeroId, JSON.stringify({ id: ids.comment(), texto, areaRemitente: 'Académico', areaDestinatario: 'General', usuario: actor?.nombre || actor?.email || 'Sistema', fecha: new Date().toISOString() })]
+    );
   }
 
   return {

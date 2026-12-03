@@ -127,6 +127,18 @@ export async function generateReport(studentId: string) {
     indexar(bk, bk.sm, bk.sl);
     indexar(bk, bk.sm2, bk.sl2);
   }
+  // Lecciones (y evaluaciones) dadas por vistas en un ajuste sin una sesión donde
+  // marcarlas (LECCIONES_AJUSTE): cuentan como aprobadas por movimiento. NO entran a
+  // las estadísticas de asistencia, que se calculan sólo con clases reales.
+  if (academicaId) {
+    const ajustes = await queryMany<any>(
+      `SELECT "modulo","leccion","_createdDate" FROM "LECCIONES_AJUSTE" WHERE "academicaId"=$1`, [academicaId]
+    ).catch(() => [] as any[]);
+    for (const a of ajustes) {
+      indexar({ dia: a._createdDate, asistio: true, asistencia: true, noAprobo: false, cancelo: false, movimientoAcademico: true },
+        a.modulo, a.leccion);
+    }
+  }
 
   const now = Date.now();
   const t = (d: any) => (d ? new Date(d).getTime() : null);

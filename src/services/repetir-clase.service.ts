@@ -141,7 +141,7 @@ export async function mapearLeccionesSalon(cursoCampaignId: string): Promise<num
   let si = 0;
   for (const s of sesiones) {
     while (si < saltos.length && s.fecha >= String(saltos[si].desde).slice(0, 10)) {
-      const idx = seq.findIndex(l => !l.esEvaluacion && nrm(l.code) === nrm(saltos[si].modulo) && nrm(l.step) === nrm(saltos[si].leccion));
+      const idx = seq.findIndex(l => nrm(l.code) === nrm(saltos[si].modulo) && nrm(l.step) === nrm(saltos[si].leccion));
       // Adelante o atrás: el salto es una decisión explícita. Si la lección ya no
       // existe en el currículo (renombrada), el salto se ignora en vez de reiniciar el curso.
       if (idx >= 0 && idx !== k) k = idx;
@@ -255,8 +255,8 @@ export async function registrarSaltoSalon(
     hist.filter((h: any) => h?.modulo && h?.leccion).map((h: any) => ({ modulo: h.modulo, leccion: h.leccion }))
   );
   const nrm = (x: any) => String(x ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
-  const idx = seq.findIndex(l => !l.esEvaluacion && nrm(l.code) === nrm(modulo) && nrm(l.step) === nrm(leccion));
-  if (idx < 0) return { aplicado: false, motivo: 'La lección elegida es una evaluación o no está en la secuencia del curso: el calendario sólo salta a lecciones.' };
+  const idx = seq.findIndex(l => nrm(l.code) === nrm(modulo) && nrm(l.step) === nrm(leccion));
+  if (idx < 0) return { aplicado: false, motivo: 'La lección elegida no está en la secuencia del curso.' };
 
   const ahora = new Date();
   const proximas = await queryMany<{ fecha: string; dia: string; tipo: string | null; nombreEvento: string | null; duracionMin: number | null; lo: number | null }>(

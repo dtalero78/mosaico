@@ -320,9 +320,9 @@ function AjusteMasivoContent() {
           {previewHecho && aplicables.length > 0 && (
             <div className="mt-5 border-t pt-4 space-y-3">
               <p className="text-sm text-gray-700">
-                Se moverán <strong>{marcados.size}</strong> alumno(s) a <strong>{modulo} · {leccion}</strong>. A quien va
-                atrasado se le aprueban las lecciones anteriores que le falten, con la nota <em>"Ajuste masivo"</em>; la
-                asistencia ya marcada de verdad no se toca.
+                Se moverán <strong>{marcados.size}</strong> alumno(s) a <strong>{modulo} · {leccion}</strong>. Quedan con asistencia las lecciones (y evaluaciones) desde la actual hasta la anterior al destino, con la nota <em>"Ajuste masivo"</em>;
+                el destino queda pendiente y la asistencia ya marcada de verdad no se toca. Al retroceder, desde el destino en adelante
+                todo queda sin asistencia. Si algún alumno falla no se aplica nada.
               </p>
               {retrocesos.length > 0 && (
                 <div className="border-2 border-red-300 bg-red-50 rounded-lg p-4 text-sm text-red-800 space-y-2">
