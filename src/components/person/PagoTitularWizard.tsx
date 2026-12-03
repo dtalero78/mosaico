@@ -525,6 +525,7 @@ export default function PagoTitularWizard({
     if (toNum(form.valorPagado) <= 0) {
       toast.error(form.dosRecibos ? 'Digita el valor total del pago (suma de los dos recibos)' : 'Valor pagado debe ser mayor a 0'); return
     }
+    if (!esAbono && form.numCuota === '') { toast.error('Indica el número de cuota del pago'); return }
     if (form.numCuota && Number(form.numCuota) < 0) { toast.error('Número de cuota no puede ser negativo'); return }
 
     setSubmitting(true)

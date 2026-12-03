@@ -17,7 +17,7 @@
  * Al "Validar" ya NO se pide factura: el pago pasa a Facturación, donde el
  * modal pide el número de factura.
  */
-import { useState, useEffect, useCallback, type ReactNode } from 'react'
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react'
 import Link from 'next/link'
 import toast from 'react-hot-toast'
 import { BanknotesIcon, BuildingLibraryIcon, CheckBadgeIcon, ArrowPathIcon, ArrowDownTrayIcon, MagnifyingGlassIcon, XMarkIcon, DocumentTextIcon, PaperClipIcon, ArrowTopRightOnSquareIcon, PencilSquareIcon } from '@heroicons/react/24/outline'
@@ -242,7 +242,13 @@ export default function PagosValidacionPanel({ variant }: { variant: Variant }) 
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
+  // Sólo pinta la ÚLTIMA consulta pedida: al cambiar de pestaña rápido, la
+  // respuesta de la pestaña anterior (p. ej. los ~250 pagos) llegaba después y
+  // se mostraba bajo "Verificación Inscripción".
+  const reqRef = useRef(0)
+
   const fetchPagos = useCallback(async (resetPage = false) => {
+    const reqId = ++reqRef.current
     setLoading(true)
     try {
       const pageToUse = resetPage ? 1 : page
@@ -263,14 +269,15 @@ export default function PagosValidacionPanel({ variant }: { variant: Variant }) 
       qs.set('page', String(pageToUse))
       qs.set('pageSize', String(PAGE_SIZE))
       const data = await api.get<{ pagos: PagoRow[]; total: number }>(`/api/postgres/recaudos/pagos?${qs.toString()}`)
+      if (reqId !== reqRef.current) return
       setPagos(data.pagos || [])
       setTotal(data.total || 0)
       setSelected(new Set())
       if (resetPage) setPage(1)
     } catch (err) {
-      handleApiError(err, 'Error cargando pagos')
+      if (reqId === reqRef.current) handleApiError(err, 'Error cargando pagos')
     } finally {
-      setLoading(false)
+      if (reqId === reqRef.current) setLoading(false)
     }
   }, [tab, cuotaTipo, isFacturacion, estado, search, fechaInicio, fechaFin, isGestor, gestorFiltro, medioFiltro, plataformaFiltro, filialFiltro, page])
 

@@ -220,9 +220,11 @@ class PagosTitularesRepositoryClass extends BaseRepository<PagoTitular> {
       conds.push(`(pt."numeroFactura" IS NULL OR TRIM(pt."numeroFactura") = '')`);
     } else {
       // cuota #0 = inscripción (pestaña "Inscripciones"); resto = cuotas regulares.
+      // Un pago SIN número de cuota (NULL: penalidad, o registrado sin cuota) es un
+      // pago, no una inscripción — sólo la cuota 0 explícita es inscripción.
       conds.push(opts.cuotaTipo === 'inscripcion'
-        ? `COALESCE(pt."numCuota", 0) = 0`
-        : `COALESCE(pt."numCuota", 0) > 0`);
+        ? `pt."numCuota" = 0`
+        : `(pt."numCuota" IS NULL OR pt."numCuota" > 0)`);
     }
     const params: any[] = [];
     let i = 1;

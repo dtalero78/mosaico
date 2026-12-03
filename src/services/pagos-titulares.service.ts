@@ -377,6 +377,11 @@ export const pagosTitularesService = {
       }
     }
 
+    // Fuera de la penalidad (que no lleva cuota), todo pago dice a qué cuota se
+    // aplica: sin número quedaba fuera de las cuotas pagadas y de la mora.
+    if (!opts.viaPenalidad && (input.numCuota === undefined || input.numCuota === null || String(input.numCuota) === '')) {
+      throw new ValidationError('Indica el número de cuota del pago');
+    }
     if (input.numCuota !== undefined && input.numCuota !== null && Number(input.numCuota) < 0) {
       throw new ValidationError('numCuota debe ser >= 0');
     }
