@@ -6,6 +6,7 @@ import { PermissionGuard } from '@/components/permissions/PermissionGuard'
 import { ServicioPermission } from '@/types/permissions'
 import { exportToExcel } from '@/lib/export-excel'
 import ConfirmacionCell from '@/components/servicio/ConfirmacionCell'
+import ResumenNivelaciones from '@/components/servicio/ResumenNivelaciones'
 import { usePermissions } from '@/hooks/usePermissions'
 import { estadoConfirmacion } from '@/lib/nivelacion-confirmacion'
 import CruceNivelacionModal, { esCruceNivelacion, type CruceNivelacionDetalle } from '@/components/common/CruceNivelacionModal'
@@ -263,10 +264,10 @@ export default function NivelacionesPendientesTab({ onCount, refreshKey = 0, onM
             <button type="button" onClick={exportar} disabled={!rows.length}
               className="px-3 py-2 text-sm bg-green-100 text-green-700 rounded-lg hover:bg-green-200 disabled:opacity-50 font-medium">Exportar CSV</button>
           </PermissionGuard>
-          <span className="ml-auto text-sm text-gray-500">
-            {rows.length} agendada(s)
-            {vencidas > 0 && <> · <span className="font-semibold text-amber-700">{vencidas} sin marcar asistencia</span></>}
-          </span>
+          <ResumenNivelaciones rows={rows} totalLabel="Agendadas" />
+          {vencidas > 0 && (
+            <span className="w-full text-right text-sm font-semibold text-amber-700">{vencidas} sin marcar asistencia</span>
+          )}
         </div>
       </div>
 

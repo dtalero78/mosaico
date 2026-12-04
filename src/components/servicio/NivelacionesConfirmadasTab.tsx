@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import { PermissionGuard } from '@/components/permissions/PermissionGuard'
 import { ServicioPermission } from '@/types/permissions'
 import { exportToExcel } from '@/lib/export-excel'
+import ResumenNivelaciones from '@/components/servicio/ResumenNivelaciones'
 
 interface Row {
   academicaId: string
@@ -138,9 +139,7 @@ export default function NivelacionesConfirmadasTab({ onCount, refreshKey = 0 }: 
             <button type="button" onClick={exportar} disabled={!rows.length}
               className="px-3 py-2 text-sm bg-green-100 text-green-700 rounded-lg hover:bg-green-200 disabled:opacity-50 font-medium">Exportar CSV</button>
           </PermissionGuard>
-          <span className="ml-auto text-sm text-gray-500">
-            Agendadas: <span className="font-semibold text-gray-700">{rows.length}</span>
-          </span>
+          <ResumenNivelaciones rows={rows} totalLabel="Agendadas" />
         </div>
       </div>
 

@@ -8,6 +8,7 @@ import { UserGroupIcon } from '@heroicons/react/24/outline'
 import { ServicioPermission } from '@/types/permissions'
 import { usePermissions } from '@/hooks/usePermissions'
 import ConfirmacionCell from '@/components/servicio/ConfirmacionCell'
+import ResumenNivelaciones from '@/components/servicio/ResumenNivelaciones'
 import { etiquetaDuracionNivelacion } from '@/lib/nivelacion-confirmacion'
 import type { AccionRetiro } from '@/lib/nivelacion-retiro'
 
@@ -314,8 +315,9 @@ export default function NivelacionesAgrupacionesTab({ onCount, refreshKey = 0, o
             className="px-4 py-2 text-sm bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50 font-medium">Aplicar filtros</button>
           <button type="button" onClick={borrar}
             className="px-3 py-2 text-sm border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50">Borrar filtros</button>
-          <span className="ml-auto text-sm text-gray-500">
-            {rows.length} aprobada(s) sin agendar · <span className="font-semibold text-gray-700">{sel.size}</span> seleccionada(s)
+          <ResumenNivelaciones rows={rows} totalLabel="Aprobadas sin agendar" />
+          <span className="w-full text-right text-sm text-gray-500">
+            <span className="font-semibold text-gray-700">{sel.size}</span> seleccionada(s)
           </span>
         </div>
       </div>

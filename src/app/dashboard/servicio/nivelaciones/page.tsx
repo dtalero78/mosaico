@@ -14,6 +14,7 @@ import NivelacionesConfirmadasTab from '@/components/servicio/NivelacionesConfir
 import NivelacionesHistorialTab from '@/components/servicio/NivelacionesHistorialTab'
 import AdicionarNivelacionModal from '@/components/servicio/AdicionarNivelacionModal'
 import ConfirmacionCell from '@/components/servicio/ConfirmacionCell'
+import ResumenNivelaciones from '@/components/servicio/ResumenNivelaciones'
 import { etiquetaDuracionNivelacion } from '@/lib/nivelacion-confirmacion'
 
 interface Row {
@@ -217,9 +218,7 @@ function SolicitudesTab({ onCount, onMoved, refreshKey = 0 }: {
             <button type="button" onClick={exportar} disabled={!rows.length}
               className="px-3 py-2 text-sm bg-green-100 text-green-700 rounded-lg hover:bg-green-200 disabled:opacity-50 font-medium">Exportar CSV</button>
           </PermissionGuard>
-          <span className="ml-auto text-sm text-gray-500">
-            Pendientes: <span className="font-semibold text-gray-700">{rows.length}</span>
-          </span>
+          <ResumenNivelaciones rows={rows} totalLabel="Pendientes" />
         </div>
       </div>
 
