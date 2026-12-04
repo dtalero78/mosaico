@@ -1,5 +1,5 @@
 import 'server-only';
-import { matriculaAbierta, corteMatricula } from '@/lib/cursos-campaign';
+import { matriculaAbierta, corteMatricula, addMonths, hoyEnChile, TZ_OPERACION } from '@/lib/cursos-campaign';
 import { randomUUID } from 'crypto';
 import { query, transaction } from '@/lib/postgres';
 import { ValidationError } from '@/lib/errors';
@@ -301,7 +301,7 @@ export async function insertBeneficiarioTx(
       "vigencia", "fechaContrato", "finalContrato", "tipoCurso", "horarioCurso", "campaign", "salon", "nivel", "step", "userLogin",
       "apoderado", "apoderadoTelefono", "apoderadoMail", "origen",
       "cupoConfirmado", "cupoConfirmadoPor", "cupoConfirmadoEn", "cupoReservadoHasta", "_createdDate", "_updatedDate")
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$25,$26,$10,'BENEFICIARIO',$11,$12,true,$13,NOW(),$14::date,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,'POSTGRES',
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$25,$26,$10,'BENEFICIARIO',$11,$12,true,$13,(NOW() AT TIME ZONE '${TZ_OPERACION}')::date,$14::date,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,'POSTGRES',
              $27, CASE WHEN $27 THEN $28 ELSE NULL END, CASE WHEN $27 THEN NOW() ELSE NULL END,
              -- El asiento queda RESERVADO mientras se cierra el contrato. Si no se
              -- marca listo dentro del plazo, caduca solo (la ocupación se calcula
@@ -482,10 +482,11 @@ export async function createFullContract(input: CreateContractInput) {
   };
 
   // finalContrato = hoy + vigencia meses (misma regla que Crear Contrato).
+  // "Hoy" es el día de CHILE, igual que fechaContrato (que se guarda con
+  // NOW() AT TIME ZONE TZ_OPERACION): con el día UTC, un contrato creado
+  // después de las 21:00 (verano) quedaba fechado el día siguiente.
   const vigenciaMeses = parseInt(financial?.vigencia || '0', 10);
-  const fechaFinal = new Date();
-  if (vigenciaMeses > 0) fechaFinal.setMonth(fechaFinal.getMonth() + vigenciaMeses);
-  const finalContrato = vigenciaMeses > 0 ? fechaFinal.toISOString().split('T')[0] : null;
+  const finalContrato = vigenciaMeses > 0 ? addMonths(hoyEnChile(), vigenciaMeses) : null;
 
   const created: any = { contrato, titular: null, beneficiarios: [] };
 
@@ -521,7 +522,7 @@ export async function createFullContract(input: CreateContractInput) {
         "referenciaUno", "parentezcoRefUno", "telefonoRefUno", "referenciaDos", "parentezcoRefDos", "telefonoRefDos",
         "asesor", "asesorMail", "tipoUsuario", "contrato", "vigencia", "fechaContrato", "finalContrato", "plan",
         "apoderado", "apoderadoTelefono", "apoderadoMail", "esCursoImpulsa", "extemporanea", "modulo", "campaign", "origen", "_createdDate", "_updatedDate")
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$34,'TITULAR',$25,$26,NOW(),$27::date,$28,$29,$30,$31,$32,$33,$35,$36,'POSTGRES',NOW(),NOW()) RETURNING *`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$34,'TITULAR',$25,$26,(NOW() AT TIME ZONE '${TZ_OPERACION}')::date,$27::date,$28,$29,$30,$31,$32,$33,$35,$36,'POSTGRES',NOW(),NOW()) RETURNING *`,
       [titularId, titular.numeroId, titular.primerNombre, titular.segundoNombre || null,
        titular.primerApellido, titular.segundoApellido || null,
        titular.email || null, titular.celular || null, titular.telefono || null,

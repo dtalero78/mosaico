@@ -356,7 +356,9 @@ class PeopleRepositoryClass extends BaseRepository {
        SET "consentimientoDeclarativo" = $1,
            "hashConsentimiento" = $2,
            "numeroDocumentoVerificado" = $3,
-           "inicioContrato" = NOW(),
+           -- DATE pura: el día de Chile (con NOW() a secas, una firma después
+           -- de las 21:00 quedaba con el día siguiente — el UTC).
+           "inicioContrato" = (NOW() AT TIME ZONE 'America/Santiago')::date,
            "_updatedDate" = NOW()
        WHERE "_id" = $4
        RETURNING *`,
