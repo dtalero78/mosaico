@@ -26,6 +26,7 @@ import PlanesTiposPanel from '@/components/aprobacion/PlanesTiposPanel'
 import GestionContratoLibroModal from '@/components/aprobacion/GestionContratoLibroModal'
 import SeguimientoContratoModal from '@/components/common/SeguimientoContratoModal'
 import AjusteEscaleraModal from '@/components/aprobacion/AjusteEscaleraModal'
+import EditarDatosLibroModal from '@/components/aprobacion/EditarDatosLibroModal'
 import TrasladoVigenciaModal from '@/components/aprobacion/TrasladoVigenciaModal'
 import NotasComercialModal from '@/components/common/NotasComercialModal'
 import {
@@ -549,14 +550,15 @@ function Libro({ modo }: { modo: 'libro' | 'resolver' }) {
       {detalle && (
         <Detalle titularId={detalle} ids={visibles.map(r => r.titularId)} onNavegar={setDetalle} onClose={() => setDetalle(null)}
           onCasillas={(id, c) => setRegistros(rs => rs.map(r => r.titularId === id ? { ...r, ...c } : r))}
-          onComercial={(id, comercial) => setRegistros(rs => rs.map(r => r.titularId === id ? { ...r, comercial } : r))} />
+          onComercial={(id, comercial) => setRegistros(rs => rs.map(r => r.titularId === id ? { ...r, comercial } : r))}
+          onRegistro={reg => setRegistros(rs => rs.map(r => r.titularId === reg.titularId ? { ...r, ...reg } : r))} />
       )}
     </div>
   )
 }
 
 // ── Vista detallada (ventana ampliada, dos columnas; pantalla completa en celular) ──
-function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }: {
+function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial, onRegistro }: {
   titularId: string
   /** Contratos del filtro actual, en el orden de la hoja (para Anterior / Siguiente). */
   ids: string[]
@@ -564,6 +566,8 @@ function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }
   onClose: () => void
   onCasillas: (id: string, c: { suscripcionPago: boolean; prixus: boolean }) => void
   onComercial: (id: string, comercial: Registro['comercial']) => void
+  /** Registro recargado tras "Editar datos" (para refrescar la fila de la hoja). */
+  onRegistro?: (r: Registro) => void
 }) {
   const { hasPermission } = usePermissions()
   const puedeCasillas = hasPermission(AprobacionPermission.LIBRO_PRODUCCION_CASILLAS)
@@ -573,6 +577,8 @@ function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }
   const [verNotas, setVerNotas] = useState(false)
   const puedeEscalera = hasPermission(AprobacionPermission.LIBRO_PRODUCCION_ESCALERA)
   const [verEscalera, setVerEscalera] = useState(false)
+  const puedeEditar = hasPermission(AprobacionPermission.LIBRO_PRODUCCION_EDITAR)
+  const [verEditar, setVerEditar] = useState(false)
   const [r, setR] = useState<Registro | null>(null)
   const [vig, setVig] = useState<Vigencia | null>(null)
   const [guardando, setGuardando] = useState(false)
@@ -593,13 +599,13 @@ function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }
     const k = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
-      if (verSeguimiento || verEscalera || verNotas) return // esas ventanas manejan su propio Esc
+      if (verSeguimiento || verEscalera || verNotas || verEditar) return // esas ventanas manejan su propio Esc
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft' && anterior) onNavegar(anterior)
       else if (e.key === 'ArrowRight' && siguiente) onNavegar(siguiente)
     }
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
-  }, [onClose, onNavegar, anterior, siguiente, verSeguimiento, verEscalera, verNotas])
+  }, [onClose, onNavegar, anterior, siguiente, verSeguimiento, verEscalera, verNotas, verEditar])
 
   const marcar = async (campo: 'suscripcionPago' | 'prixus', valor: boolean) => {
     if (!r) return
@@ -676,6 +682,12 @@ function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }
                     <PencilSquareIcon className="h-4 w-4" /> Notas Comercial{r.notas?.total ? ` (${r.notas.total})` : ''}
                   </button>
                 )}
+                {puedeEditar && (
+                  <button type="button" onClick={() => setVerEditar(true)} title="Corregir los datos de contacto del titular y sus beneficiarios"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-indigo-700 hover:bg-indigo-50">
+                    <PencilSquareIcon className="h-4 w-4" /> Editar datos
+                  </button>
+                )}
                 <a href={`/person/${r.titularId}`} target="_blank" rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">
                   <ArrowTopRightOnSquareIcon className="h-4 w-4" /> Ver ficha completa
@@ -685,6 +697,15 @@ function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }
             {verSeguimiento && r && <SeguimientoContratoModal personaId={r.titularId} onClose={() => setVerSeguimiento(false)} />}
             {verNotas && r && <NotasComercialModal personaId={r.titularId} onClose={() => setVerNotas(false)}
               onCambio={() => api.get<{ registro: Registro }>(`/api/postgres/libro-produccion/${titularId}`).then(d => setR(d.registro)).catch(() => {})} />}
+            {verEditar && r && (
+              <EditarDatosLibroModal titularId={r.titularId} contrato={r.contrato}
+                onClose={() => setVerEditar(false)}
+                onGuardado={() => {
+                  setVerEditar(false)
+                  api.get<{ registro: Registro }>(`/api/postgres/libro-produccion/${r.titularId}`)
+                    .then(d => { setR(d.registro); onRegistro?.(d.registro) }).catch(() => {})
+                }} />
+            )}
             {verEscalera && r && (
               <AjusteEscaleraModal titularId={r.titularId} contrato={r.contrato} onClose={() => setVerEscalera(false)}
                 onGuardado={c => {

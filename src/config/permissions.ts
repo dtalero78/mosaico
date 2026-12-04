@@ -1488,6 +1488,13 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     description: 'Corregir la escala comercial del contrato desde el detalle del libro (Full Executive, Jefe de grupo, Gerente, Gerente división, Sales Manager, Filial del catálogo del país y Origen matrícula), con la opción "Leer correo" que propone los valores desde el correo de la matrícula. Pide motivo y queda en el Seguimiento del contrato con el antes y el después.',
   },
   {
+    code: AprobacionPermission.LIBRO_PRODUCCION_EDITAR,
+    module: Module.APROBACION,
+    section: 'Libro de Producción',
+    name: 'Botón "Editar datos"',
+    description: 'Corregir desde el detalle del libro los nombres y datos de contacto del contrato: nombres, teléfono, correo, dirección, ciudad, observaciones y referencias del titular, y nombres, teléfono y correo de cada beneficiario (se replican en la ficha académica y el acceso del alumno). Pide motivo y queda en el Seguimiento con el antes y el después. Cédula, país, plan, pago y escala no se editan aquí.',
+  },
+  {
     code: AprobacionPermission.LIBRO_PRODUCCION_CASILLAS,
     module: Module.APROBACION,
     section: 'Libro de Producción',

@@ -592,6 +592,7 @@ export enum AprobacionPermission {
   LIBRO_PRODUCCION_CASILLAS = 'APROBACION.LIBRO_PRODUCCION.CASILLAS',
   // Botón "Ajuste Escala" del detalle del Libro (corregir la escala comercial del contrato).
   LIBRO_PRODUCCION_ESCALERA = 'APROBACION.LIBRO_PRODUCCION.ESCALERA',
+  LIBRO_PRODUCCION_EDITAR = 'APROBACION.LIBRO_PRODUCCION.EDITAR',
   LIBRO_PRODUCCION_PLANES = 'APROBACION.LIBRO_PRODUCCION.PLANES',
   // Pestaña "Gestión" (Gestión Comercial: conteos por semana, filial y asesor).
   LIBRO_PRODUCCION_GESTION = 'APROBACION.LIBRO_PRODUCCION.GESTION',
