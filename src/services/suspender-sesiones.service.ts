@@ -2,7 +2,7 @@ import 'server-only';
 import { query } from '@/lib/postgres';
 import { ValidationError } from '@/lib/errors';
 import { ids } from '@/lib/id-generator';
-import { regenerarCursoPreservandoEstado } from './cursos-campaign-eventos.service';
+import { recolocarCursoDesdeHoy } from './cursos-campaign-eventos.service';
 import { esAprobadoSql } from '@/lib/estados';
 
 /**
@@ -13,12 +13,19 @@ import { esAprobadoSql } from '@/lib/estados';
  * clases se conserva).
  *
  * Mecánica: la fecha se registra en CURSOS_SUSPENSIONES y el generador de eventos
- * la descuenta igual que a un festivo de Chile; después se regenera el curso
- * preservando la asistencia ya tomada. Por eso NO se toca
+ * la descuenta igual que a un festivo de Chile; después se recoloca el curso SÓLO
+ * DE HOY EN ADELANTE y por diferencia (`recolocarCursoDesdeHoy`): se borra la clase
+ * suspendida, se crea una al final y el resto no se toca (mismo id, asistencia,
+ * rúbrica, cierre). Antes se regeneraba el curso entero, que perdía todo lo que no
+ * fuera la asistencia. Por eso sólo se suspenden o reactivan clases que aún no
+ * empiezan. Por eso NO se toca
  * CURSOS_CAMPAIGN.finalCurso: es la ventana nominal con la que se cuenta el nº de
  * sesiones — si se extendiera, cada regeneración añadiría una sesión de más. El
  * fin real del curso es la fecha del último evento (`ultimaSesion`).
  */
+
+const TZ = 'America/Santiago';
+const hoyChile = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
 
 export interface SesionFiltro {
   guias?: string[];      // GUIAS._id — vacío = todas
@@ -45,6 +52,8 @@ export interface SesionRow {
   inscritos: number;
   /** Asistencia ya marcada en esa sesión: suspenderla la borraría. */
   conAsistencia: number;
+  /** La clase ya empezó o se dictó: no se puede suspender (sólo se recoloca de hoy en adelante). */
+  yaEmpezo: boolean;
 }
 
 function inClause(vals: string[] | undefined, col: string, params: any[]): string {
@@ -66,7 +75,8 @@ export async function listarSesiones(f: SesionFiltro): Promise<SesionRow[]> {
            (SELECT COUNT(*)::int FROM "ACADEMICA_BOOKINGS" b
              WHERE (b."eventoId" = c."_id" OR b."idEvento" = c."_id")
                AND (b."asistio" = true OR b."asistencia" = true OR b."calificacion" IS NOT NULL)
-           ) AS "conAsistencia"
+           ) AS "conAsistencia",
+           (c."dia" < NOW()) AS "yaEmpezo"
     FROM "CALENDARIO" c
     JOIN "CURSOS_CAMPAIGN" cc ON cc."_id" = c."cursoCampaignId"
     LEFT JOIN "GUIAS" g ON g."_id" = cc."guia"
@@ -102,8 +112,8 @@ export interface CambioCurso {
   sesionesAntes: number;
   sesionesDespues: number;
   alumnos: number;
-  estadoReaplicado?: number;
-  estadoSinMatch?: number;
+  /** Clases que debían moverse pero ya tienen registro: se dejan en su fecha. */
+  conRegistro?: number;
   error?: string;
 }
 
@@ -181,6 +191,24 @@ export async function suspender(
   const porCurso = agruparPorCurso(items);
   const out: CambioCurso[] = [];
 
+  // Sólo clases que aún no empiezan: el pasado no se recoloca (antes se regeneraba
+  // el curso entero y la clase dictada se borraba con su asistencia).
+  const yaIniciadas: string[] = [];
+  for (const [cursoId, fechas] of Array.from(porCurso.entries())) {
+    const r = await query<{ curso: string; fecha: string }>(
+      `SELECT cc."campaign" || ' · ' || cc."tipoCurso" || ' · Salón ' || COALESCE(cc."salon",'—') AS curso,
+              ((c."dia" AT TIME ZONE '${TZ}')::date)::text AS fecha
+         FROM "CALENDARIO" c JOIN "CURSOS_CAMPAIGN" cc ON cc."_id" = c."cursoCampaignId"
+        WHERE c."cursoCampaignId" = $1 AND c."dia" < NOW()
+          AND ((c."dia" AT TIME ZONE '${TZ}')::date)::text = ANY($2::text[])`, [cursoId, fechas]);
+    yaIniciadas.push(...r.rows.map(x => `${x.curso} (${x.fecha})`));
+  }
+  if (yaIniciadas.length) {
+    throw new ValidationError(
+      `No se puede suspender una clase que ya empezó o ya se dictó: ${yaIniciadas.slice(0, 6).join(', ')}` +
+      (yaIniciadas.length > 6 ? ` y ${yaIniciadas.length - 6} más` : '') + '. Quítalas de la selección.');
+  }
+
   for (const [cursoId, fechas] of Array.from(porCurso.entries())) {
     const info = await query<any>(
       `SELECT "campaign","tipoCurso","salon" FROM "CURSOS_CAMPAIGN" WHERE "_id" = $1`, [cursoId]
@@ -198,15 +226,14 @@ export async function suspender(
           [ids.event(), cursoId, f, motivo.trim(), actor.email || null, actor.nombre || null]
         );
       }
-      const regen = await regenerarCursoPreservandoEstado(cursoId);
+      const regen = await recolocarCursoDesdeHoy(cursoId);
       const despues = await resumenCurso(cursoId);
       out.push({
         cursoCampaignId: cursoId, curso: nombre, fechasSuspendidas: fechas,
         ultimaSesionAntes: antes.ultima, ultimaSesionDespues: despues.ultima,
         sesionesAntes: antes.total, sesionesDespues: despues.total,
         alumnos: regen.alumnos,
-        estadoReaplicado: regen.estadoReaplicado,
-        estadoSinMatch: regen.estadoSinMatch,
+        conRegistro: regen.conRegistro,
       });
     } catch (err: any) {
       out.push({
@@ -226,12 +253,18 @@ export async function reactivar(cursoCampaignId: string, fecha: string): Promise
     `SELECT "campaign","tipoCurso","salon" FROM "CURSOS_CAMPAIGN" WHERE "_id" = $1`, [cursoCampaignId]
   );
   const c = info.rows[0];
+  const f = String(fecha).slice(0, 10);
+  // Una fecha ya pasada no se puede volver a dictar: recolocar no crea clases hacia
+  // atrás, así que reactivarla sólo quitaría una sesión del final del curso.
+  if (f < hoyChile()) {
+    throw new ValidationError(`El ${f} ya pasó: no se puede reactivar. Si hay que reponer esa clase, agenda una Recuperación.`);
+  }
   const antes = await resumenCurso(cursoCampaignId);
   await query(
     `DELETE FROM "CURSOS_SUSPENSIONES" WHERE "cursoCampaignId" = $1 AND "fecha" = $2::date`,
     [cursoCampaignId, String(fecha).slice(0, 10)]
   );
-  const regen = await regenerarCursoPreservandoEstado(cursoCampaignId);
+  const regen = await recolocarCursoDesdeHoy(cursoCampaignId);
   const despues = await resumenCurso(cursoCampaignId);
   return {
     cursoCampaignId,
@@ -240,8 +273,7 @@ export async function reactivar(cursoCampaignId: string, fecha: string): Promise
     ultimaSesionAntes: antes.ultima, ultimaSesionDespues: despues.ultima,
     sesionesAntes: antes.total, sesionesDespues: despues.total,
     alumnos: regen.alumnos,
-    estadoReaplicado: regen.estadoReaplicado,
-    estadoSinMatch: regen.estadoSinMatch,
+    conRegistro: regen.conRegistro,
   };
 }
 

@@ -24,7 +24,7 @@ interface Sesion {
   eventoId: string; cursoCampaignId: string; campaign: string; tipoCurso: string
   salon: string | null; horarioCurso: string; guiaNombre: string | null
   fecha: string; hora: string; nivel: string | null; step: string | null
-  inscritos: number; conAsistencia: number
+  inscritos: number; conAsistencia: number; yaEmpezo: boolean
 }
 interface Suspension {
   _id: string; cursoCampaignId: string; curso: string; fecha: string
@@ -34,7 +34,7 @@ interface Cambio {
   cursoCampaignId: string; curso: string; fechasSuspendidas: string[]
   ultimaSesionAntes: string | null; ultimaSesionDespues: string | null
   sesionesAntes: number; sesionesDespues: number; alumnos: number
-  estadoReaplicado?: number; estadoSinMatch?: number; error?: string
+  conRegistro?: number; error?: string
 }
 
 const fmt = (d: string | null) => {
@@ -250,7 +250,7 @@ function Content() {
           <div className="flex items-center justify-between mb-3">
             <h2 className="font-semibold text-gray-900">Sesiones encontradas ({sesiones.length})</h2>
             <div className="flex gap-2">
-              <button className="btn-secondary text-xs" onClick={() => setSel(new Set(sesiones.map(s => s.eventoId)))}>Marcar todas</button>
+              <button className="btn-secondary text-xs" onClick={() => setSel(new Set(sesiones.filter(s => !s.yaEmpezo).map(s => s.eventoId)))}>Marcar todas</button>
               <button className="btn-secondary text-xs" onClick={() => setSel(new Set())}>Desmarcar</button>
             </div>
           </div>
@@ -273,8 +273,9 @@ function Content() {
                 {sesiones.map(s => (
                   <tr key={s.eventoId} className={sel.has(s.eventoId) ? 'bg-red-50' : ''}>
                     <td className="px-3 py-2">
-                      <input type="checkbox" checked={sel.has(s.eventoId)} onChange={() => toggle(s.eventoId)}
-                        disabled={!puedeGestionar}
+                      <input type="checkbox" checked={!s.yaEmpezo && sel.has(s.eventoId)} onChange={() => toggle(s.eventoId)}
+                        disabled={!puedeGestionar || s.yaEmpezo}
+                        title={s.yaEmpezo ? 'Ya empezó o se dictó: no se puede suspender' : undefined}
                         className="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">{fmt(s.fecha)}</td>
@@ -329,10 +330,12 @@ function Content() {
                     <td className="px-3 py-2 text-gray-500 text-xs">{s.realizadoPorNombre || s.realizadoPor || '—'}</td>
                     {puedeGestionar && (
                       <td className="px-3 py-2 text-right">
-                        <button onClick={() => revertir(s)} disabled={aplicando}
-                          className="text-xs px-3 py-1 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50">
-                          Reactivar
-                        </button>
+                        {String(s.fecha).slice(0, 10) < new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date())
+                          ? <span className="text-xs text-gray-400" title="Ya pasó: para reponer la clase, agenda una Recuperación">Ya pasó</span>
+                          : <button onClick={() => revertir(s)} disabled={aplicando}
+                              className="text-xs px-3 py-1 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50">
+                              Reactivar
+                            </button>}
                       </td>
                     )}
                   </tr>
@@ -378,8 +381,8 @@ function Content() {
 
             {conAsistenciaSel.length > 0 && (
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-4 text-sm text-amber-900">
-                ⚠️ {conAsistenciaSel.length} sesión(es) seleccionada(s) ya tienen asistencia marcada.
-                Al suspenderlas ese día deja de existir y <strong>esa asistencia se pierde</strong>.
+                ⚠️ {conAsistenciaSel.length} sesión(es) seleccionada(s) ya tienen algo registrado.
+                Esas clases <strong>no se moverán</strong>: quedan en su fecha con su registro; revísalas a mano.
               </div>
             )}
 
@@ -422,9 +425,9 @@ function Content() {
                         <dd className="font-medium">{fmt(c.ultimaSesionAntes)} → {fmt(c.ultimaSesionDespues)}</dd>
                       </div>
                       <div className="flex gap-2"><dt className="text-gray-500">Clases:</dt><dd>{c.sesionesAntes} → {c.sesionesDespues}</dd></div>
-                      {!!c.estadoSinMatch && (
+                      {!!c.conRegistro && (
                         <div className="flex gap-2 col-span-2 text-amber-700">
-                          <dt>⚠️ Asistencia sin ubicar:</dt><dd>{c.estadoSinMatch}</dd>
+                          <dt>⚠️ Clases con registro que no se movieron:</dt><dd>{c.conRegistro}</dd>
                         </div>
                       )}
                     </dl>
