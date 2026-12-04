@@ -19,15 +19,32 @@ import 'server-only';
 import { query, queryMany, queryOne, transaction } from '@/lib/postgres';
 import { ValidationError, NotFoundError } from '@/lib/errors';
 import { ids } from '@/lib/id-generator';
-import { armarVigenciasAnio, semanaDe, type Vigencia } from '@/lib/vigencias-comerciales';
+import { armarVigenciasAnio, semanaDe, semanasDeVigencia, etiquetaVigencia, etiquetaSemana, type Vigencia } from '@/lib/vigencias-comerciales';
 import { resolverEscalera } from '@/lib/crm';
 import { registrarEventoContrato, diffCampos } from '@/lib/contrato-eventos';
+import { resumenNotasPorContrato, type ResumenNotas } from '@/services/notas-comercial.service';
 
 /** Expresión SQL de la zona horaria del país del contrato (alias p). Igual a zonaHorariaPais(). */
 const TZ_SQL = `CASE WHEN p."plataforma" ILIKE 'chile%' THEN 'America/Santiago'
                      WHEN p."plataforma" ILIKE 'ecuador%' THEN 'America/Guayaquil'
                      WHEN p."plataforma" ILIKE 'per%' THEN 'America/Lima'
                      ELSE 'America/Bogota' END`;
+
+/**
+ * Fecha-hora LOCAL con la que el contrato se ubica en vigencia y semana: la del traslado
+ * (PEOPLE."vigenciaLocal", botón «Mover de vigencia») o, si no fue trasladado, la de creación.
+ */
+const VIG_LOCAL_SQL = `to_char(COALESCE(p."vigenciaLocal", p."fechaCreacion" AT TIME ZONE (${TZ_SQL})), 'YYYY-MM-DD"T"HH24:MI')`;
+/** Prefiltro por rango ($1..$2, hora local) que incluye a los trasladados a ese rango. */
+const RANGO_SQL = `((p."fechaCreacion" >= ($1::timestamp AT TIME ZONE 'UTC') - INTERVAL '1 day'
+       AND p."fechaCreacion" <  ($2::timestamp AT TIME ZONE 'UTC') + INTERVAL '1 day')
+    OR (p."vigenciaLocal" >= $1::timestamp AND p."vigenciaLocal" < $2::timestamp))`;
+
+export interface TrasladoVigencia {
+  desde: { anio: number; mes: number; semana: number | null; etiqueta: string };
+  hacia: { anio: number; mes: number; semana: number; etiqueta: string };
+  motivo: string; por: string; en: string;
+}
 
 const fmtLocal = (d: any): string | null => {
   if (!d) return null;
@@ -61,6 +78,10 @@ export interface BeneficiarioLibro {
 export interface RegistroLibro {
   titularId: string; contrato: string; item: number; semana: number | null;
   creadoLocal: string | null; fechaIngreso: string | null; fechaPago: string | null;
+  /** Fecha-hora local que ubica el contrato en vigencia/semana (= creadoLocal salvo traslado). */
+  vigenciaLocal: string | null;
+  /** Traslado de vigencia vigente (Mover de vigencia); null = está en la de su creación. */
+  traslado: TrasladoVigencia | null;
   formaPago: string; conciliado: { si: boolean; por: string | null; fecha: string | null };
   plan: number | null; tipoPlan: string | null; tipoPlanId: string | null; inscripcionPagada: number | null; valorCuota: number | null;
   saldo: number | null; totalPlan: number | null; fechaPrimeraCuota: string | null;
@@ -77,6 +98,8 @@ export interface RegistroLibro {
     gerenteDivision: string; salesManager: string; filial: string; origenMatricula: string;
   };
   beneficiarios: BeneficiarioLibro[];
+  /** Notas Comercial (última + total). La ruta las vacía si quien consulta no tiene PERSON.INFO.NOTA_COMERCIAL_VER. */
+  notas: ResumenNotas;
 }
 
 // ── Vigencias ────────────────────────────────────────────────────────────────
@@ -136,8 +159,7 @@ async function construir(
   const porVig = 'vigencia' in filtro;
   const params: any[] = porVig ? [filtro.vigencia.inicio, filtro.vigencia.fin] : [filtro.titularId];
   const where = porVig
-    ? `p."fechaCreacion" >= ($1::timestamp AT TIME ZONE 'UTC') - INTERVAL '1 day'
-       AND p."fechaCreacion" <  ($2::timestamp AT TIME ZONE 'UTC') + INTERVAL '1 day'`
+    ? RANGO_SQL
     : `p."contrato" = (SELECT "contrato" FROM "PEOPLE" WHERE "_id" = $1)`;
 
   const titulares = await queryMany<any>(
@@ -148,7 +170,8 @@ async function construir(
               p."observacionesContrato", p."referenciaUno", p."telefonoRefUno", p."parentezcoRefUno",
               p."referenciaDos", p."telefonoRefDos", p."parentezcoRefDos", p."asesor", p."asesorMail", p."liderComercial",
               p."fullExecutive", p."jefeGrupo", p."gerente", p."gerenteDivision", p."salesManager", p."filial",
-              p."gestionContratoListo", p."altaMigracion", p."origenMatricula", p."suscripcionPago", p."prixus", p."tipoPlanId", p."modulo", p."extemporanea",
+              p."gestionContratoListo", p."altaMigracion", p."origenMatricula", p."suscripcionPago", p."prixus", p."tipoPlanId", p."modulo", p."extemporanea", p."vigenciaTraslado",
+              ${VIG_LOCAL_SQL} AS vig_local,
               (COALESCE(p."hashConsentimiento",'') <> '') AS firmado,
               (CASE WHEN jsonb_typeof(p."documentacion") = 'array' THEN jsonb_array_length(p."documentacion") ELSE 0 END) > 0 AS con_docs,
               (p."reciboInscripcion" IS NOT NULL) AS con_recibo,
@@ -158,13 +181,13 @@ async function construir(
         WHERE p."tipoUsuario" = 'TITULAR' AND COALESCE(p."contrato",'') <> '' AND p."contrato" NOT LIKE 'PRB-%'
           AND ${where}
         ORDER BY p."contrato", (COALESCE(p."hashConsentimiento",'') <> '') DESC, (p."aprobacion" IS NOT NULL) DESC, p."_createdDate" ASC
-     ) t ${porVig ? `WHERE t.creado_local >= to_char($1::timestamp,'YYYY-MM-DD"T"HH24:MI')
-                     AND t.creado_local <  to_char($2::timestamp,'YYYY-MM-DD"T"HH24:MI')` : ''}
-     ORDER BY t.creado_local, t."contrato"`, params);
+     ) t ${porVig ? `WHERE t.vig_local >= to_char($1::timestamp,'YYYY-MM-DD"T"HH24:MI')
+                     AND t.vig_local <  to_char($2::timestamp,'YYYY-MM-DD"T"HH24:MI')` : ''}
+     ORDER BY t.vig_local, t."contrato"`, params);
   if (!titulares.length) return [];
 
   const contratos = titulares.map((t) => t.contrato);
-  const [fins, pagos, benefs] = await Promise.all([
+  const [fins, pagos, benefs, notasPor] = await Promise.all([
     queryMany<any>(
       `SELECT DISTINCT ON ("contrato") "contrato","totalPlan","valorCuota","pagoInscripcion","numeroCuotas","saldo","fechaPago","plan"
          FROM "FINANCIEROS" WHERE "contrato" = ANY($1) ORDER BY "contrato", "_updatedDate" DESC NULLS LAST`, [contratos]),
@@ -179,6 +202,7 @@ async function construir(
               "celular","email","tipoCurso","aprobacion"
          FROM "PEOPLE" WHERE "contrato" = ANY($1) AND "tipoUsuario" = 'BENEFICIARIO'
         ORDER BY "contrato", "_createdDate"`, [contratos]),
+    resumenNotasPorContrato(contratos),
   ]);
 
   const tipoIds = Array.from(new Set(titulares.map((t) => t.tipoPlanId).filter(Boolean)));
@@ -227,8 +251,10 @@ async function construir(
       titularId: t._id,
       contrato: t.contrato,
       item: i + 1,
-      semana: porVig ? semanaDe((filtro as any).vigencia, t.creado_local) : null,
+      semana: porVig ? semanaDe((filtro as any).vigencia, t.vig_local) : null,
       creadoLocal: t.creado_local,
+      vigenciaLocal: t.vig_local || t.creado_local,
+      traslado: t.vigenciaTraslado && typeof t.vigenciaTraslado === 'object' ? t.vigenciaTraslado : null,
       fechaIngreso: t.creado_local ? t.creado_local.slice(0, 10) : null,
       fechaPago: pg.fechaPago ? iso(pg.fechaPago)!.slice(0, 10) : null,
       formaPago: forma,
@@ -278,6 +304,7 @@ async function construir(
         welcome: welPor.has(b._id) ? (welPor.get(b._id) ? 'SI' : 'NO') : '—',
         aprobacion: b.aprobacion || null,
       })),
+      notas: notasPor.get(t.contrato) || { total: 0, ultima: null },
     } as RegistroLibro;
   });
 }
@@ -302,22 +329,23 @@ async function contarSinVigencia(): Promise<number> {
         AND p."fechaCreacion" >= (SELECT MIN("inicio") FROM "VIGENCIAS_COMERCIALES") AT TIME ZONE 'UTC' - INTERVAL '1 day'
         AND NOT EXISTS (
           SELECT 1 FROM "VIGENCIAS_COMERCIALES" v
-           WHERE to_char(p."fechaCreacion" AT TIME ZONE (${TZ_SQL}), 'YYYY-MM-DD"T"HH24:MI') >= to_char(v."inicio",'YYYY-MM-DD"T"HH24:MI')
-             AND to_char(p."fechaCreacion" AT TIME ZONE (${TZ_SQL}), 'YYYY-MM-DD"T"HH24:MI') <  to_char(v."fin",'YYYY-MM-DD"T"HH24:MI'))`);
+           WHERE ${VIG_LOCAL_SQL} >= to_char(v."inicio",'YYYY-MM-DD"T"HH24:MI')
+             AND ${VIG_LOCAL_SQL} <  to_char(v."fin",'YYYY-MM-DD"T"HH24:MI'))`);
   return r?.n || 0;
 }
 
 // ── Gestión Comercial (pestaña "Gestión" del libro) ───────────────────────────
 
 /** Grupo de estado para los conteos de Gestión Comercial. */
-export type GrupoGestion = 'aprobada' | 'rechazada' | 'devuelta' | 'firmadaSinAprobar' | 'pendiente';
+export type GrupoGestion = 'aprobada' | 'rechazada' | 'devuelta' | 'retractada' | 'firmadaSinAprobar' | 'pendiente';
 function grupoGestion(aprobacion: string | null, firmado: boolean): GrupoGestion {
   const a = String(aprobacion || '').trim().toLowerCase();
   if (a.startsWith('aprobad') || a.startsWith('finaliz')) return 'aprobada';
   if (a.startsWith('rechaz')) return 'rechazada';
   if (a.startsWith('devuel')) return 'devuelta';
+  if (a.startsWith('retract')) return 'retractada'; // usó la cláusula de retracto (columna propia)
   if ((!a || a === 'pendiente') && firmado) return 'firmadaSinAprobar';
-  return 'pendiente'; // sin firmar, contrato nulo, retractado u otro estado
+  return 'pendiente'; // sin firmar, contrato nulo u otro estado
 }
 
 export interface FilaGestion {
@@ -348,11 +376,10 @@ export async function gestionComercial(anio: number, mes: number | null, opts: {
               CONCAT_WS(' ', NULLIF(TRIM(p."primerNombre"),''), NULLIF(TRIM(p."segundoNombre"),''), NULLIF(TRIM(p."primerApellido"),''), NULLIF(TRIM(p."segundoApellido"),'')) AS titular_nombre,
               p."asesor", p."fullExecutive", p."jefeGrupo", p."gerente", p."gerenteDivision", p."salesManager",
               (COALESCE(p."hashConsentimiento",'') <> '') AS firmado,
-              to_char(p."fechaCreacion" AT TIME ZONE (${TZ_SQL}), 'YYYY-MM-DD"T"HH24:MI') AS creado_local
+              ${VIG_LOCAL_SQL} AS creado_local
          FROM "PEOPLE" p
         WHERE p."tipoUsuario" = 'TITULAR' AND COALESCE(p."contrato",'') <> '' AND p."contrato" NOT LIKE 'PRB-%'
-          AND p."fechaCreacion" >= ($1::timestamp AT TIME ZONE 'UTC') - INTERVAL '1 day'
-          AND p."fechaCreacion" <  ($2::timestamp AT TIME ZONE 'UTC') + INTERVAL '1 day'
+          AND ${RANGO_SQL}
         ORDER BY p."contrato", (COALESCE(p."hashConsentimiento",'') <> '') DESC, (p."aprobacion" IS NOT NULL) DESC, p."_createdDate" ASC
      ) t
      WHERE t.creado_local >= to_char($1::timestamp,'YYYY-MM-DD"T"HH24:MI') AND t.creado_local < to_char($2::timestamp,'YYYY-MM-DD"T"HH24:MI')`,
@@ -385,8 +412,9 @@ export async function registroLibro(titularId: string) {
   const [r] = await construir({ titularId });
   if (!r) throw new NotFoundError('Contrato', titularId);
   const vigencias = await listarVigencias();
-  const vigencia = r.creadoLocal ? vigencias.find((v) => v.inicio <= r.creadoLocal! && r.creadoLocal! < v.fin) || null : null;
-  if (vigencia) r.semana = semanaDe(vigencia, r.creadoLocal!);
+  const ubic = r.vigenciaLocal || r.creadoLocal;
+  const vigencia = ubic ? vigencias.find((v) => v.inicio <= ubic && ubic < v.fin) || null : null;
+  if (vigencia) r.semana = semanaDe(vigencia, ubic!);
   return { registro: r, vigencia };
 }
 
@@ -606,4 +634,116 @@ export async function leerEscaleraCorreo(titularId: string, entrada: { texto?: s
     coincideContrato: contratoCorreo ? contratoCorreo === normContrato(t.contrato) : null,
     campos, omitidos,
   };
+}
+
+// ── Traslado de vigencia (botón «Mover de vigencia» del Libro) ─────────────────────
+//
+// Un contrato se ubica por su fecha de creación (hora local del país). Con el traslado
+// se puede pasar a la vigencia CONTIGUA a la de su creación: al mes anterior (p. ej. se
+// amplió el plazo de entrega del cierre) cae en su ÚLTIMA semana; al mes siguiente (p. ej.
+// devolución) cae en la MISMA semana en que se creó (si ese mes tiene menos semanas, en la
+// última). «Original» quita el traslado. Se guarda en TODAS las filas TITULAR del contrato:
+// "vigenciaLocal" (fecha-hora local que lo ubica = inicio de la semana destino) y
+// "vigenciaTraslado" (de dónde a dónde, motivo, quién, cuándo). Motivo obligatorio; queda
+// en el Seguimiento. Portado de LGS (91851cd, 02-dic-2026).
+
+export type DestinoTraslado = 'anterior' | 'siguiente' | 'original';
+
+export interface PlanTraslado {
+  titularId: string; contrato: string;
+  /** Vigencia en que está hoy (con o sin traslado). */
+  actual: string | null;
+  /** A dónde iría; null si no se puede (ver error). */
+  hacia: string | null;
+  error: string | null;
+}
+
+const MAX_TRASLADO = 200;
+
+async function planearTraslado(titularIds: string[], destino: DestinoTraslado) {
+  if (!['anterior', 'siguiente', 'original'].includes(destino)) throw new ValidationError('Destino inválido.');
+  const idsSel = Array.from(new Set((titularIds || []).map(String).filter(Boolean)));
+  if (!idsSel.length) throw new ValidationError('Selecciona al menos un contrato.');
+  if (idsSel.length > MAX_TRASLADO) throw new ValidationError(`Máximo ${MAX_TRASLADO} contratos por traslado.`);
+
+  const vigencias = (await listarVigencias()).slice().sort((a, b) => a.inicio.localeCompare(b.inicio));
+  const rows = await queryMany<any>(
+    `SELECT p."_id", p."contrato", p."vigenciaTraslado",
+            to_char(p."fechaCreacion" AT TIME ZONE (${TZ_SQL}), 'YYYY-MM-DD"T"HH24:MI') AS creado_local,
+            ${VIG_LOCAL_SQL} AS vig_local
+       FROM "PEOPLE" p WHERE p."_id" = ANY($1) AND p."tipoUsuario" = 'TITULAR'`, [idsSel]);
+  const porId = new Map(rows.map((r) => [r._id, r]));
+  const enVig = (t: string | null) => (t ? vigencias.findIndex((v) => v.inicio <= t && t < v.fin) : -1);
+
+  return idsSel.map((id) => {
+    const r = porId.get(id);
+    if (!r) return { plan: { titularId: id, contrato: '—', actual: null, hacia: null, error: 'No es un titular.' } as PlanTraslado };
+    const iNat = enVig(r.creado_local), iAct = enVig(r.vig_local);
+    const base: PlanTraslado = { titularId: id, contrato: r.contrato, actual: iAct >= 0 ? etiquetaVigencia(vigencias[iAct]) : null, hacia: null, error: null };
+    if (iNat < 0) return { plan: { ...base, error: 'Su fecha de creación está fuera de las vigencias configuradas.' } };
+    const nat = vigencias[iNat];
+    const semNat = semanaDe(nat, r.creado_local);
+    if (destino === 'original') {
+      if (!r.vigenciaTraslado && iAct === iNat) return { plan: { ...base, error: 'No está trasladado.' } };
+      return { plan: { ...base, hacia: etiquetaVigencia(nat) }, accion: { r, local: null as string | null, dato: null as TrasladoVigencia | null } };
+    }
+    const iDest = destino === 'anterior' ? iNat - 1 : iNat + 1;
+    const dest = vigencias[iDest];
+    // Sólo la contigua y sin huecos entre ellas.
+    if (!dest || (destino === 'anterior' ? dest.fin !== nat.inicio : dest.inicio !== nat.fin)) {
+      return { plan: { ...base, error: `No hay vigencia ${destino === 'anterior' ? 'anterior' : 'siguiente'} configurada.` } };
+    }
+    if (iAct === iDest) return { plan: { ...base, error: `Ya está en ${etiquetaVigencia(dest)}.` } };
+    const semanas = semanasDeVigencia(dest);
+    const semana = destino === 'anterior' ? semanas.length : Math.min(semNat || 1, semanas.length);
+    return {
+      plan: { ...base, hacia: `${etiquetaVigencia(dest)} · semana ${etiquetaSemana(semana)}` },
+      accion: {
+        r, local: semanas[semana - 1].inicio,
+        dato: {
+          desde: { anio: nat.anio, mes: nat.mes, semana: semNat, etiqueta: etiquetaVigencia(nat) },
+          hacia: { anio: dest.anio, mes: dest.mes, semana, etiqueta: etiquetaVigencia(dest) },
+          motivo: '', por: '', en: '',
+        } as TrasladoVigencia,
+      },
+    };
+  });
+}
+
+/** Vista previa: qué pasaría con cada contrato (sin escribir). */
+export async function previsualizarTraslado(titularIds: string[], destino: DestinoTraslado) {
+  return { planes: (await planearTraslado(titularIds, destino)).map((x) => x.plan) };
+}
+
+export async function trasladarVigencia(titularIds: string[], destino: DestinoTraslado, motivo: string, session: any) {
+  const m = String(motivo || '').trim();
+  if (m.length < 10) throw new ValidationError('Indica el motivo del traslado (mínimo 10 caracteres).');
+  const planes = await planearTraslado(titularIds, destino);
+  const por = String(session?.user?.name || session?.user?.email || 'Sistema');
+  const en = new Date().toISOString();
+  const hechos: PlanTraslado[] = [];
+  const omitidos: PlanTraslado[] = [];
+
+  await transaction(async (client) => {
+    for (const { plan, accion } of planes as any[]) {
+      if (!accion || plan.error) { omitidos.push(plan); continue; }
+      const dato = accion.dato ? { ...accion.dato, motivo: m, por, en } : null;
+      await client.query(
+        `UPDATE "PEOPLE" SET "vigenciaLocal" = $2::timestamp, "vigenciaTraslado" = $3::jsonb, "_updatedDate" = NOW()
+          WHERE "tipoUsuario" = 'TITULAR' AND "contrato" = $1`,
+        [accion.r.contrato, accion.local, dato ? JSON.stringify(dato) : null]);
+      hechos.push(plan);
+    }
+  });
+
+  for (const { plan, accion } of planes as any[]) {
+    if (!accion || plan.error) continue;
+    await registrarEventoContrato({
+      personaId: plan.titularId, categoria: 'VIGENCIA',
+      accion: destino === 'original' ? 'Traslado de vigencia revertido' : 'Traslado de vigencia',
+      detalle: `${plan.actual || '—'} → ${plan.hacia} · ${m}`,
+      datos: { destino, desde: plan.actual, hacia: plan.hacia, motivo: m }, session,
+    });
+  }
+  return { trasladados: hechos, omitidos };
 }

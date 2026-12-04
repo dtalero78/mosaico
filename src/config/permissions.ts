@@ -40,6 +40,20 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     description: 'Botón "Seguimiento" de la ficha del titular y del detalle del Libro de Producción: abre la bitácora del contrato (matrícula, documentos, firma, aprobación, beneficiarios, pagos y recaudos, vigencia, cupo, académico y comentarios) con quién y cuándo hizo cada cosa.',
   },
   {
+    code: PersonPermission.NOTA_COMERCIAL_VER,
+    module: Module.PERSON,
+    section: 'Información General',
+    name: 'Notas Comercial: ver',
+    description: 'Ver la columna "Notas Comercial" del Libro de Producción y el botón "Notas Comercial" de la ficha y del detalle del Libro (historial completo de notas del contrato)',
+  },
+  {
+    code: PersonPermission.NOTA_COMERCIAL_AGREGAR,
+    module: Module.PERSON,
+    section: 'Información General',
+    name: '↳ Notas Comercial: agregar',
+    description: 'Escribir notas comerciales en el contrato (hoy las agrega Aprobación). Quedan con quién y cuándo; no se editan ni se borran. Requiere también "Notas Comercial: ver"',
+  },
+  {
     code: PersonPermission.SEGUIMIENTO_COMENTAR,
     module: Module.PERSON,
     section: 'Información General',
@@ -1507,6 +1521,13 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     section: 'Libro de Producción',
     name: 'Ratificar contrato por correo',
     description: 'Registrar como firmado un contrato sin firma, adjuntando el correo del "Sí acepto" del titular',
+  },
+  {
+    code: AprobacionPermission.LIBRO_PRODUCCION_TRASLADAR_VIGENCIA,
+    module: Module.APROBACION,
+    section: 'Libro de Producción',
+    name: 'Mover de vigencia',
+    description: 'Pasar contratos a la vigencia contigua (mes anterior por ampliación de plazo, o mes siguiente por devolución u otro evento) y devolverlos a su vigencia original; motivo obligatorio, queda en el Seguimiento',
   },
   {
     code: AprobacionPermission.ACTUALIZAR,

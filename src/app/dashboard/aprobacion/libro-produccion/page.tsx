@@ -26,6 +26,8 @@ import PlanesTiposPanel from '@/components/aprobacion/PlanesTiposPanel'
 import GestionContratoLibroModal from '@/components/aprobacion/GestionContratoLibroModal'
 import SeguimientoContratoModal from '@/components/common/SeguimientoContratoModal'
 import AjusteEscaleraModal from '@/components/aprobacion/AjusteEscaleraModal'
+import TrasladoVigenciaModal from '@/components/aprobacion/TrasladoVigenciaModal'
+import NotasComercialModal from '@/components/common/NotasComercialModal'
 import {
   MESES, etiquetaVigencia, etiquetaSemana, semanasDeVigencia, type Vigencia,
 } from '@/lib/vigencias-comerciales'
@@ -38,6 +40,8 @@ interface Benef {
 interface Registro {
   titularId: string; contrato: string; item: number; semana: number | null
   creadoLocal: string | null; fechaIngreso: string | null; fechaPago: string | null
+  /** Traslado de vigencia (Mover de vigencia); null = está en la de su creación. */
+  traslado?: Traslado | null
   formaPago: string; conciliado: { si: boolean; por: string | null; fecha: string | null }
   plan: number | null; tipoPlan: string | null; inscripcionPagada: number | null; valorCuota: number | null
   saldo: number | null; totalPlan: number | null; fechaPrimeraCuota: string | null
@@ -48,11 +52,27 @@ interface Registro {
   referencias: { nombre: string; telefono: string; parentesco: string }[]
   comercial: Record<'ejecutivo' | 'fullExecutive' | 'jefeGrupo' | 'gerente' | 'gerenteDivision' | 'salesManager' | 'filial' | 'origenMatricula', string>
   beneficiarios: Benef[]
+  notas?: { total: number; ultima: { texto: string; usuario: string | null; fecha: string } | null }
+}
+
+interface Traslado {
+  desde: { anio: number; mes: number; semana: number | null; etiqueta: string }
+  hacia: { anio: number; mes: number; semana: number; etiqueta: string }
+  motivo: string; por: string; en: string
 }
 
 const TODOS = '__todos__'
 const fmtF = (v?: string | null) => { const [y, m, d] = String(v || '').slice(0, 10).split('-'); return y && m && d ? `${d}/${m}/${y}` : '—' }
 const fmtFH = (v?: string | null) => v ? `${fmtF(v)} ${v.slice(11, 16)}` : '—'
+/** Etiqueta «⇄ de Nov» del contrato trasladado (cursor: de dónde, quién, cuándo y motivo). */
+function TrasladoTag({ t }: { t: Traslado }) {
+  const corto = MESES[t.desde.mes - 1]?.slice(0, 3) || '?'
+  const cuando = t.en ? fmtFH(new Date(t.en).toLocaleString('sv-SE').replace(' ', 'T')) : '—'
+  return (
+    <span title={`Trasladado desde ${t.desde.etiqueta}${t.desde.semana ? ` (semana ${etiquetaSemana(t.desde.semana)})` : ''} por ${t.por} el ${cuando}. Motivo: ${t.motivo}`}
+      className="ml-1 cursor-help rounded bg-violet-100 px-1 text-[10px] font-bold text-violet-800 ring-1 ring-violet-300">⇄ de {corto}</span>
+  )
+}
 const fmtM = (n: number | null) => n === null ? '—' : `$${n.toLocaleString('es-CO', { maximumFractionDigits: 2 })}`
 /** Color del estado: Aprobado verde · Pendiente aprobación ámbar · Sin firmar gris · anulados/retractados rojo. */
 const estadoCls = (a: string | null) => {
@@ -102,8 +122,8 @@ const resumenPrograma = (r: Registro) => {
 // ── Columnas de la hoja (mismo orden del libro). Las 8 primeras quedan fijas. ──
 interface Col { key: string; header: string; w: number; titular: (r: Registro) => React.ReactNode; benef?: (b: Benef) => React.ReactNode }
 const COLS: Col[] = [
-  { key: 'item', header: 'Item', w: 76, titular: r => r.item },
-  { key: 'semana', header: 'Semana', w: 64, titular: r => r.semana ? etiquetaSemana(r.semana) : '—' },
+  { key: 'item', header: 'Item', w: 92, titular: r => r.item },
+  { key: 'semana', header: 'Semana', w: 104, titular: r => <>{r.semana ? etiquetaSemana(r.semana) : '—'}{r.traslado && <TrasladoTag t={r.traslado} />}</> },
   { key: 'ingreso', header: 'Fecha ingreso', w: 104, titular: r => fmtF(r.fechaIngreso) },
   { key: 'pago', header: 'Fecha de pago', w: 104, titular: r => fmtF(r.fechaPago) },
   { key: 'contrato', header: 'N° Contrato', w: 112, titular: r => r.contrato },
@@ -127,7 +147,14 @@ const COLS: Col[] = [
   { key: 'fact', header: 'Factura/Bol', w: 110, titular: r => r.factura || '—' },
   { key: 'aprob', header: 'Aprobación', w: 120, titular: r => <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${estadoCls(r.aprobacion)}`}>{r.aprobacion}</span>, benef: b => b.aprobacion || 'Pendiente' },
   { key: 'motivo', header: 'Motivo (por qué está aquí)', w: 260, titular: r => <span className="line-clamp-2" title={motivoPorResolver(r)}>{motivoPorResolver(r)}</span> },
-  { key: 'obs', header: 'Observaciones', w: 260, titular: r => <span className="line-clamp-2" title={r.observaciones || ''}>{r.observaciones || ''}</span> },
+  { key: 'obs', header: 'Observaciones Contrato', w: 260, titular: r => <span className="line-clamp-2" title={r.observaciones || ''}>{r.observaciones || ''}</span> },
+  { key: 'notas', header: 'Notas Comercial', w: 260, titular: r => r.notas?.ultima ? (
+    <span className="block" title={`${r.notas.ultima.texto}
+— ${r.notas.ultima.usuario || ''}`}>
+      <span className="line-clamp-2">{r.notas.ultima.texto}</span>
+      {r.notas.total > 1 && <span className="mt-0.5 inline-block rounded-full bg-sky-100 px-1.5 text-[10px] font-semibold text-sky-800">{r.notas.total} notas</span>}
+    </span>
+  ) : '' },
   { key: 'prog', header: 'Curso', w: 130, titular: r => resumenPrograma(r), benef: b => <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-800">{b.curso}</span> },
   { key: 'ssbb', header: 'Asistió SSBB', w: 96, titular: r => <SsbbPill texto={resumenSsbb(r)} ok={ssbbCompleto(r)} />, benef: b => <SsbbPill texto={b.welcome} ok={b.welcome === 'SI' ? true : b.welcome === 'NA' ? null : false} /> },
   { key: 'prixus', header: 'Prixus', w: 70, titular: r => r.prixus ? 'SI' : 'NO' },
@@ -229,6 +256,11 @@ function Libro({ modo }: { modo: 'libro' | 'resolver' }) {
   const [detalle, setDetalle] = useState<string | null>(null)
   const [gestionando, setGestionando] = useState<string | null>(null)
   const puedeGestionar = hasPermission(AprobacionPermission.LIBRO_PRODUCCION_DEPURAR) || hasPermission(AprobacionPermission.LIBRO_PRODUCCION_RATIFICAR)
+  // Mover de vigencia: casilla de selección por fila con su permiso.
+  const puedeTrasladar = hasPermission(AprobacionPermission.LIBRO_PRODUCCION_TRASLADAR_VIGENCIA)
+  const [sel, setSel] = useState<Set<string>>(new Set())
+  const [mover, setMover] = useState<string[] | null>(null)
+  const toggleSel = (id: string) => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const FILTROS_VACIOS = { semana: TODOS, pais: TODOS, estado: TODOS, ejecutivo: TODOS, filial: TODOS, conciliado: TODOS, factura: TODOS, q: '' }
   const [f, setF] = useState(FILTROS_VACIOS)
   // La vigencia no es un filtro de esta lista: "Limpiar filtros" la conserva.
@@ -240,7 +272,7 @@ function Libro({ modo }: { modo: 'libro' | 'resolver' }) {
       const qs = vigenciaId ? `?vigenciaId=${encodeURIComponent(vigenciaId)}` : ''
       const d = await api.get<{ vigencias: Vigencia[]; vigencia: Vigencia | null; registros: Registro[]; sinVigencia?: number }>(`/api/postgres/libro-produccion${qs}`)
       setSinVigencia(d.sinVigencia || 0)
-      setVigencias(d.vigencias || []); setVigencia(d.vigencia); setAnioSel(d.vigencia?.anio ?? null); setRegistros((d.registros || []).filter(r => (modo === 'libro') === esDelLibro(r))); setAbiertos(new Set())
+      setVigencias(d.vigencias || []); setVigencia(d.vigencia); setAnioSel(d.vigencia?.anio ?? null); setRegistros((d.registros || []).filter(r => (modo === 'libro') === esDelLibro(r))); setAbiertos(new Set()); setSel(new Set())
     } catch (e) { handleApiError(e, 'No se pudo cargar el Libro de Producción') } finally { setLoading(false) }
   }, [modo])
   useEffect(() => { cargar() }, [cargar])
@@ -282,6 +314,7 @@ function Libro({ modo }: { modo: 'libro' | 'resolver' }) {
   const toggle = (id: string) => setAbiertos(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const conBenef = visibles.filter(r => r.beneficiarios.length)
   const todosAbiertos = conBenef.length > 0 && conBenef.every(r => abiertos.has(r.titularId))
+  const todosSel = visibles.length > 0 && visibles.every(r => sel.has(r.titularId))
 
   const exportar = () => {
     // Una fila por titular y una por beneficiario (columna Tipo), con las mismas columnas de la hoja.
@@ -292,6 +325,7 @@ function Libro({ modo }: { modo: 'libro' | 'resolver' }) {
       { header: 'Tipo', accessor: x => x.b ? 'BENEFICIARIO' : 'TITULAR' },
       { header: 'Item', accessor: x => x.r.item },
       { header: 'Semana', accessor: x => x.r.semana ? etiquetaSemana(x.r.semana) : '' },
+      { header: 'Trasladado desde', accessor: x => x.b || !x.r.traslado ? '' : `${x.r.traslado.desde.etiqueta} — ${x.r.traslado.motivo}` },
       { header: 'Fecha ingreso', accessor: x => fmtFH(x.r.creadoLocal) },
       { header: 'Fecha de pago', accessor: x => fmtF(x.r.fechaPago) },
       { header: 'N° Contrato', accessor: x => x.r.contrato },
@@ -316,7 +350,8 @@ function Libro({ modo }: { modo: 'libro' | 'resolver' }) {
       { header: 'Aprobación', accessor: x => x.b ? (x.b.aprobacion || 'Pendiente') : x.r.aprobacion },
       ...(modo === 'resolver' ? [{ header: 'Motivo (por qué está en Por resolver)', accessor: (x: Fila) => x.b ? '' : motivoPorResolver(x.r) }] : []),
       { header: 'Migrado', accessor: x => x.b ? '' : (x.r.migrado ? 'SI' : '') },
-      { header: 'Observaciones', accessor: x => x.b ? '' : x.r.observaciones },
+      { header: 'Observaciones Contrato', accessor: x => x.b ? '' : x.r.observaciones },
+      { header: 'Notas Comercial', accessor: x => x.b ? '' : (x.r.notas?.ultima ? `${x.r.notas.ultima.texto}${x.r.notas.total > 1 ? ` (+${x.r.notas.total - 1} anteriores)` : ''}` : '') },
       { header: 'Curso', accessor: x => x.b ? x.b.curso : '' },
       { header: 'Asistió SSBB', accessor: x => x.b ? x.b.welcome : '' },
       { header: 'Prixus', accessor: x => x.b ? '' : (x.r.prixus ? 'SI' : 'NO') },
@@ -408,6 +443,17 @@ function Libro({ modo }: { modo: 'libro' | 'resolver' }) {
             className="p-2 rounded-md border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-50">
             <ArrowPathIcon className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
+          {puedeTrasladar && (<>
+            <button type="button" onClick={() => setSel(todosSel ? new Set() : new Set(visibles.map(r => r.titularId)))} disabled={!visibles.length}
+              className="px-3 py-1.5 text-xs font-medium rounded-md border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40">
+              {todosSel ? 'Quitar selección' : 'Seleccionar todos'}
+            </button>
+            <button type="button" onClick={() => setMover(Array.from(sel))} disabled={!sel.size}
+              title="Pasar los contratos marcados a la vigencia contigua, o devolverlos a la original"
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-violet-700 bg-violet-50 border border-violet-200 rounded-md hover:bg-violet-100 disabled:opacity-40">
+              <CalendarDaysIcon className="h-4 w-4" /> Mover de vigencia{sel.size ? ` (${sel.size})` : ''}
+            </button>
+          </>)}
           {puedeExportar && (
             <button type="button" onClick={exportar} disabled={!visibles.length}
               className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-green-600 rounded-md hover:bg-green-700 disabled:opacity-50">
@@ -449,6 +495,11 @@ function Libro({ modo }: { modo: 'libro' | 'resolver' }) {
                                 <input type="checkbox" checked={false} onChange={() => setGestionando(r.titularId)}
                                   title="Gestionar contrato (depurar / ratificar)" className="mr-1 h-3.5 w-3.5 cursor-pointer" />
                               )}
+                              {puedeTrasladar && (
+                                <input type="checkbox" checked={sel.has(r.titularId)} onChange={() => toggleSel(r.titularId)}
+                                  title="Marcar para Mover de vigencia"
+                                  className="mr-1 h-3.5 w-3.5 cursor-pointer rounded accent-violet-600" />
+                              )}
                               {r.beneficiarios.length > 0 ? (
                                 <button type="button" onClick={() => toggle(r.titularId)} title={abierto ? 'Ocultar beneficiarios' : 'Ver beneficiarios'} className="text-gray-500 hover:text-indigo-700">
                                   {abierto ? <ChevronDownIcon className="h-3.5 w-3.5" /> : <ChevronRightIcon className="h-3.5 w-3.5" />}
@@ -486,6 +537,11 @@ function Libro({ modo }: { modo: 'libro' | 'resolver' }) {
         </div>
       )}
 
+      {mover && (
+        <TrasladoVigenciaModal titularIds={mover} onClose={() => setMover(null)}
+          onDone={() => { setMover(null); cargar(vigencia?._id) }} />
+      )}
+
       {gestionando && (
         <GestionContratoLibroModal titularId={gestionando} onClose={() => setGestionando(null)} onDone={() => cargar(vigencia?._id)} />
       )}
@@ -513,6 +569,8 @@ function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }
   const puedeCasillas = hasPermission(AprobacionPermission.LIBRO_PRODUCCION_CASILLAS)
   const puedeSeguimiento = hasPermission(PersonPermission.SEGUIMIENTO as any)
   const [verSeguimiento, setVerSeguimiento] = useState(false)
+  const puedeNotas = hasPermission(PersonPermission.NOTA_COMERCIAL_VER as any)
+  const [verNotas, setVerNotas] = useState(false)
   const puedeEscalera = hasPermission(AprobacionPermission.LIBRO_PRODUCCION_ESCALERA)
   const [verEscalera, setVerEscalera] = useState(false)
   const [r, setR] = useState<Registro | null>(null)
@@ -535,13 +593,13 @@ function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }
     const k = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return
-      if (verSeguimiento || verEscalera) return // esas ventanas manejan su propio Esc
+      if (verSeguimiento || verEscalera || verNotas) return // esas ventanas manejan su propio Esc
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft' && anterior) onNavegar(anterior)
       else if (e.key === 'ArrowRight' && siguiente) onNavegar(siguiente)
     }
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
-  }, [onClose, onNavegar, anterior, siguiente, verSeguimiento, verEscalera])
+  }, [onClose, onNavegar, anterior, siguiente, verSeguimiento, verEscalera, verNotas])
 
   const marcar = async (campo: 'suscripcionPago' | 'prixus', valor: boolean) => {
     if (!r) return
@@ -590,7 +648,7 @@ function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }
               <div className="text-lg sm:text-xl font-bold truncate">{r?.titular.nombre || 'Cargando…'}</div>
               {r && (
                 <div className="text-xs opacity-90">
-                  {vig ? `${etiquetaVigencia(vig)} · Semana ${r.semana ? etiquetaSemana(r.semana) : '—'}` : 'Fuera de las vigencias configuradas'} · Ingreso {fmtFH(r.creadoLocal)}
+                  {vig ? `${etiquetaVigencia(vig)} · Semana ${r.semana ? etiquetaSemana(r.semana) : '—'}` : 'Fuera de las vigencias configuradas'}{r.traslado && <TrasladoTag t={r.traslado} />} · Ingreso {fmtFH(r.creadoLocal)}
                 </div>
               )}
             </div>
@@ -612,6 +670,12 @@ function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }
                     <ClockIcon className="h-4 w-4" /> Seguimiento
                   </button>
                 )}
+                {puedeNotas && (
+                  <button type="button" onClick={() => setVerNotas(true)} title="Notas comerciales del contrato"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-400 text-gray-900 hover:bg-sky-300">
+                    <PencilSquareIcon className="h-4 w-4" /> Notas Comercial{r.notas?.total ? ` (${r.notas.total})` : ''}
+                  </button>
+                )}
                 <a href={`/person/${r.titularId}`} target="_blank" rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white">
                   <ArrowTopRightOnSquareIcon className="h-4 w-4" /> Ver ficha completa
@@ -619,6 +683,8 @@ function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }
               </div>
             )}
             {verSeguimiento && r && <SeguimientoContratoModal personaId={r.titularId} onClose={() => setVerSeguimiento(false)} />}
+            {verNotas && r && <NotasComercialModal personaId={r.titularId} onClose={() => setVerNotas(false)}
+              onCambio={() => api.get<{ registro: Registro }>(`/api/postgres/libro-produccion/${titularId}`).then(d => setR(d.registro)).catch(() => {})} />}
             {verEscalera && r && (
               <AjusteEscaleraModal titularId={r.titularId} contrato={r.contrato} onClose={() => setVerEscalera(false)}
                 onGuardado={c => {
@@ -661,7 +727,8 @@ function Detalle({ titularId, ids, onNavegar, onClose, onCasillas, onComercial }
                         </label>
                       ))}
                     </div>
-                    <F l="Observaciones" v={r.observaciones} />
+                    <F l="Observaciones Contrato" v={r.observaciones} />
+                    {r.notas?.ultima && <F l={`Notas Comercial${r.notas.total > 1 ? ` (${r.notas.total})` : ''} · última`} v={r.notas.ultima.texto} />}
                   </div>
                 </section>
               </div>

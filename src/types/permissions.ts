@@ -61,6 +61,10 @@ export enum PersonPermission {
   VER_CONTRATO = 'PERSON.INFO.VER_CONTRATO',
   // Botón "Seguimiento": la bitácora del contrato (quién hizo qué y cuándo).
   SEGUIMIENTO = 'PERSON.INFO.SEGUIMIENTO',
+  /** Notas Comercial del contrato (columna del Libro de Producción y ventana de la ficha): ver. */
+  NOTA_COMERCIAL_VER = 'PERSON.INFO.NOTA_COMERCIAL_VER',
+  /** Notas Comercial: agregar (hoy Aprobación). */
+  NOTA_COMERCIAL_AGREGAR = 'PERSON.INFO.NOTA_COMERCIAL_AGREGAR',
   SEGUIMIENTO_COMENTAR = 'PERSON.INFO.SEGUIMIENTO_COMENTAR',
   /** Etiqueta "Sobre la aprobación" en un comentario del Seguimiento (equipo de Aprobación). */
   SEGUIMIENTO_SOBRE_APROBACION = 'PERSON.INFO.SEGUIMIENTO_SOBRE_APROBACION',
@@ -594,6 +598,8 @@ export enum AprobacionPermission {
   // Depurar (borrar) un contrato desde el libro y ratificar por correo el que no se firmó.
   LIBRO_PRODUCCION_DEPURAR = 'APROBACION.LIBRO_PRODUCCION.DEPURAR',
   LIBRO_PRODUCCION_RATIFICAR = 'APROBACION.LIBRO_PRODUCCION.RATIFICAR',
+  /** Mover contratos a la vigencia contigua (ampliación de plazo, devoluciones) y devolverlos. */
+  LIBRO_PRODUCCION_TRASLADAR_VIGENCIA = 'APROBACION.LIBRO_PRODUCCION.TRASLADAR_VIGENCIA',
 
   // Legacy (mantener compatibilidad)
   GLOBAL_ACTUALIZAR = 'APROBACION.GLOBAL.ACTUALIZAR',

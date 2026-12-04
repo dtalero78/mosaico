@@ -16,7 +16,7 @@ import { api, handleApiError } from '@/hooks/use-api'
 import { exportToExcel } from '@/lib/export-excel'
 import { MESES, etiquetaSemana, semanasDeVigencia, type Vigencia } from '@/lib/vigencias-comerciales'
 
-type Grupo = 'aprobada' | 'rechazada' | 'devuelta' | 'firmadaSinAprobar' | 'pendiente'
+type Grupo = 'aprobada' | 'rechazada' | 'devuelta' | 'retractada' | 'firmadaSinAprobar' | 'pendiente'
 interface Fila {
   anio: number; mes: number; semana: number | null; pais: string; filial: string; grupo: Grupo; estado: string
   escala: Record<CargoKey, string>
@@ -29,16 +29,19 @@ const CARGOS: [CargoKey, string][] = [
   ['ejTraining', 'Ej. Training'], ['fullExecutive', 'Full Executive'], ['jefeGrupo', 'Jefe de grupo'],
   ['gerente', 'Gerente'], ['gerenteDivision', 'Gerente división'], ['salesManager', 'Sales Manager'],
 ]
-const COLS: [Grupo | 'total', string, string][] = [
-  ['total', 'Realizadas', 'text-gray-900'],
-  ['aprobada', 'Aprobadas', 'text-green-700'],
-  ['rechazada', 'Rechazadas', 'text-red-700'],
-  ['devuelta', 'Devueltas', 'text-orange-700'],
-  ['firmadaSinAprobar', 'Firmadas sin aprobar', 'text-amber-700'],
-  ['pendiente', 'Pendientes (otro estado)', 'text-slate-600'],
+// Orden (portado de LGS, nov-2026): Aprobadas, Firmadas sin aprobar, Rechazadas, Devueltas,
+// Retractadas, Pendientes y Generadas (el total). El 4.º elemento es la ayuda del encabezado.
+const COLS: [Grupo | 'total', string, string, string][] = [
+  ['aprobada', 'Aprobadas', 'text-green-700', 'Aprobado o Finalizado'],
+  ['firmadaSinAprobar', 'Firmadas sin aprobar', 'text-amber-700', 'Sin estado (o Pendiente) y ya firmado por el titular'],
+  ['rechazada', 'Rechazadas', 'text-red-700', 'Rechazado'],
+  ['devuelta', 'Devueltas', 'text-orange-700', 'Devuelto'],
+  ['retractada', 'Retractadas', 'text-rose-700', 'Retractado (usó la cláusula de retracto)'],
+  ['pendiente', 'Pendientes', 'text-slate-600', 'Sin firmar, Contrato nulo u otro estado'],
+  ['total', 'Generadas', 'text-gray-900', 'Todos los contratos creados en el período (suma de las columnas anteriores)'],
 ]
 type Conteo = Record<Grupo | 'total', number>
-const vacio = (): Conteo => ({ total: 0, aprobada: 0, rechazada: 0, devuelta: 0, firmadaSinAprobar: 0, pendiente: 0 })
+const vacio = (): Conteo => ({ total: 0, aprobada: 0, rechazada: 0, devuelta: 0, retractada: 0, firmadaSinAprobar: 0, pendiente: 0 })
 const contar = (filas: Fila[]) => filas.reduce((c, f) => { c.total++; c[f.grupo]++; return c }, vacio())
 const pct = (c: Conteo) => (c.total ? `${Math.round((c.aprobada / c.total) * 100)}%` : '—')
 /** Clave para agrupar un nombre escrito de varias formas (mayúsculas, tildes, espacios). */
@@ -80,8 +83,8 @@ function TablaConteo({ filas, titulo, primera, contexto, onCelda }: {
         <thead>
           <tr className="border-b text-[11px] uppercase tracking-wide text-gray-500">
             <th className="px-3 py-2 text-left">{primera}</th>
-            {COLS.map(([k, l]) => <th key={k} className="px-3 py-2 text-right">{l}</th>)}
-            <th className="px-3 py-2 text-right">% Aprob.</th>
+            {COLS.map(([k, l, , ayuda]) => <th key={k} title={ayuda} className="px-3 py-2 text-right cursor-help">{l}</th>)}
+            <th title="Aprobadas ÷ Generadas" className="px-3 py-2 text-right cursor-help">% Aprob.</th>
           </tr>
         </thead>
         <tbody>
@@ -105,6 +108,7 @@ function TablaConteo({ filas, titulo, primera, contexto, onCelda }: {
 
 const ESTADO_CLS: Record<Grupo, string> = {
   aprobada: 'bg-green-50 text-green-700', rechazada: 'bg-red-50 text-red-700', devuelta: 'bg-orange-50 text-orange-700',
+  retractada: 'bg-rose-50 text-rose-700',
   firmadaSinAprobar: 'bg-amber-50 text-amber-700', pendiente: 'bg-slate-100 text-slate-600',
 }
 
@@ -284,7 +288,7 @@ export default function GestionComercialPanel({ onAbrirContrato }: {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-gray-900">Gestión Comercial</h2>
-          <p className="text-xs text-gray-500">Contratos por mes comercial (vigencias), sin contratos de prueba. "Pendientes" = sin firmar, anulados, retractados u otro estado.</p>
+          <p className="text-xs text-gray-500">Contratos por mes comercial (vigencias), sin contratos de prueba. "Pendientes" = sin firmar, Contrato nulo u otro estado; las retractadas van en su propia columna. Pase el cursor por un encabezado para ver qué cuenta.</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           <Lbl t="Año">
@@ -395,8 +399,8 @@ export default function GestionComercialPanel({ onAbrirContrato }: {
                     <th className="px-3 py-2 text-left">Asesor</th>
                     <th className="px-3 py-2 text-left">Cargo</th>
                     <th className="px-3 py-2 text-left">Filial</th>
-                    {COLS.map(([k, l]) => <th key={k} className="px-3 py-2 text-right">{l}</th>)}
-                    <th className="px-3 py-2 text-right">% Aprob.</th>
+                    {COLS.map(([k, l, , ayuda]) => <th key={k} title={ayuda} className="px-3 py-2 text-right cursor-help">{l}</th>)}
+                    <th title="Aprobadas ÷ Generadas" className="px-3 py-2 text-right cursor-help">% Aprob.</th>
                     <th className="px-3 py-2 text-left">Escala</th>
                   </tr>
                 </thead>
@@ -414,7 +418,7 @@ export default function GestionComercialPanel({ onAbrirContrato }: {
                       </tr>
                     </Fragment>
                   ))}
-                  {!asesores.length && <tr><td colSpan={12} className="p-8 text-center text-sm text-gray-500">Sin datos con estos filtros.</td></tr>}
+                  {!asesores.length && <tr><td colSpan={COLS.length + 6} className="p-8 text-center text-sm text-gray-500">Sin datos con estos filtros.</td></tr>}
                   {asesores.length > 0 && (
                     <tr className="bg-indigo-50 font-bold">
                       <td colSpan={4} className="px-3 py-1.5 text-indigo-900">Total contratos (sin repetir)</td>

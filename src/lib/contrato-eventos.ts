@@ -14,7 +14,7 @@ import { generateId } from '@/lib/id-generator';
 
 export type CategoriaEvento =
   | 'MATRICULA' | 'DOCUMENTOS' | 'FIRMA' | 'APROBACION' | 'BENEFICIARIOS'
-  | 'PAGOS' | 'RECAUDOS' | 'VIGENCIA' | 'ACADEMICO' | 'CUPO' | 'KIDS' | 'COMENTARIO';
+  | 'PAGOS' | 'RECAUDOS' | 'VIGENCIA' | 'ACADEMICO' | 'CUPO' | 'KIDS' | 'COMENTARIO' | 'NOTA_COMERCIAL';
 
 export interface EventoContrato {
   personaId: string;

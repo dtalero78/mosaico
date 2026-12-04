@@ -145,7 +145,7 @@ const NIVEL_COLUMNA: [keyof EscaleraComercial, number][] = [
 
 const escaleraCache = new Map<string, { v: EscaleraComercial | null; exp: number }>();
 
-const sinAcentos = (t: string) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/s+/g, ' ').trim();
+const sinAcentos = (t: string) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 
 let usuariosCrmCache: { rows: any[]; exp: number } | null = null;
 async function usuariosCrm(pool: Pool): Promise<any[]> {

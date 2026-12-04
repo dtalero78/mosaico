@@ -205,6 +205,7 @@ export async function seguimientoContrato(personaId: string): Promise<Seguimient
   const urlsRegistradas = new Set(cev.map(c => json(c.datos)?.url).filter(Boolean));
   const accionesPorPersona = new Set(cev.map(c => `${c.personaId}|${c.accion}`));
   for (const c of cev) {
+    if (c.categoria === 'NOTA_COMERCIAL') continue; // tienen su propia ventana y permiso
     const d = json(c.datos);
     add({
       id: c._id, fecha: c._createdDate, categoria: c.categoria, accion: c.accion, detalle: c.detalle,
