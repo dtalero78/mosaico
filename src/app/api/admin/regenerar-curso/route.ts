@@ -2,16 +2,16 @@ import 'server-only'
 import { handlerWithAuth, successResponse } from '@/lib/api-helpers'
 import { ForbiddenError, ValidationError } from '@/lib/errors'
 import { query } from '@/lib/postgres'
-import { regenerarCursoPreservandoEstado } from '@/services/cursos-campaign-eventos.service'
+import { recolocarCursoDesdeHoy } from '@/services/cursos-campaign-eventos.service'
 
 /**
  * POST /api/admin/regenerar-curso   (SUPER_ADMIN)
  * Body: { cursoCampaignIds: string[] }
  *
- * Regenera los eventos de CALENDARIO de los cursos indicados (borra + recrea desde
- * su inicio/final/horario actuales, holiday-aware). Úsalo después de cambiar
- * campaña/inicio/final de un curso para que sus eventos reflejen los nuevos valores.
- * OJO: borra los bookings ligados a esos eventos — pensado para cursos SIN alumnos.
+ * Recoloca los eventos de CALENDARIO de los cursos indicados según su inicio, final,
+ * horario, festivos y suspensiones actuales — SÓLO DE HOY EN ADELANTE y por diferencia
+ * (`recolocarCursoDesdeHoy`): las clases que no cambian conservan id, agendamientos y
+ * registro, y las ya dictadas no se tocan. Antes borraba y recreaba el curso entero.
  */
 export const POST = handlerWithAuth(async (req, _ctx, session) => {
   if ((session.user as any)?.role !== 'SUPER_ADMIN') {
@@ -32,18 +32,12 @@ export const POST = handlerWithAuth(async (req, _ctx, session) => {
   let totalBookings = 0
   for (const c of cursos) {
     try {
-      // `regenerarCursoPreservandoEstado` y NO `generarEventosCurso` a secas: el
-      // segundo borra y recrea los eventos del curso, dejando HUÉRFANOS los
-      // agendamientos de los alumnos. Este endpoint nació para cursos sin
-      // alumnos, pero nada lo impedía sobre cursos con ellos — comprobado en
-      // vivo: se perdieron 279 bookings de un curso con matrícula.
-      const r = await regenerarCursoPreservandoEstado(c._id)
-      totalEventos += r.eventos
+      const r = await recolocarCursoDesdeHoy(c._id)
+      totalEventos += r.creadas
       totalBookings += r.bookings
       resultado.push({
         curso: `${c.campaign} · ${c.tipoCurso} · Salón ${c.salon}`,
-        eventos: r.eventos, bookings: r.bookings, alumnos: r.alumnos,
-        estadoReaplicado: r.estadoReaplicado, estadoSinMatch: r.estadoSinMatch,
+        creadas: r.creadas, borradas: r.borradas, conRegistro: r.conRegistro, bookings: r.bookings, alumnos: r.alumnos,
       })
     } catch (e: any) {
       resultado.push({ curso: `${c.campaign} · ${c.tipoCurso} · Salón ${c.salon}`, error: e?.message || String(e) })

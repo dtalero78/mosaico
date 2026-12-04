@@ -9,7 +9,7 @@ import { TIPOS_CURSO, esMenores, addMonths } from '@/lib/cursos-campaign';
 import { esTipoCursoValido, esMenoresAsync } from '@/services/tipos-curso.service';
 import { bookingConRegistroSql } from '@/lib/booking-registro';
 import { horarioEsValido } from '@/services/horarios-curso.service';
-import { generarEventosCurso, eliminarEventosCurso, regenerarCursoPreservandoEstado, arrastrarAlumnosDelCurso } from '@/services/cursos-campaign-eventos.service';
+import { generarEventosCurso, eliminarEventosCurso, recolocarCursoDesdeHoy, arrastrarAlumnosDelCurso } from '@/services/cursos-campaign-eventos.service';
 import { detectarColisionesGuia, mensajeColision, guiaAsignado } from '@/services/colision-guia.service';
 import { deshacerGrupo, unirCursosEnGrupo } from '@/services/grupo-horario.service';
 import { colisionesUnibles } from '@/lib/grupo-horario';
@@ -228,8 +228,8 @@ export const PATCH = handlerWithAuth(async (request, ctx: any, session) => {
           despues: { tipoCurso, horarioCurso, salon },
           consecuencias: [
             `${alumnos.length} alumno(s) pasan a ${tipoCurso} · Salón ${salon || '—'} · ${horarioCurso}.`,
-            'Sus clases se regeneran en las fechas y horas nuevas.',
-            'La asistencia y las evaluaciones ya marcadas se conservan.',
+            'Sus clases de hoy en adelante pasan a las fechas y horas nuevas.',
+            'Las clases ya dictadas no cambian: conservan asistencia, evaluaciones y cierre.',
             'Su avance (módulo y lección) no cambia: es el mismo curso.',
             'El cambio queda registrado en la ficha de cada alumno.',
           ],
@@ -258,9 +258,9 @@ export const PATCH = handlerWithAuth(async (request, ctx: any, session) => {
           WHERE "grupoHorarioId" = $2 AND "_id" <> $3 RETURNING "_id"`,
         [horarioCurso, row.grupoHorarioId, id]
       )).rows;
-      // Los hermanos cambian de fecha/hora → hay que regenerarlos, preservando
-      // la asistencia ya marcada.
-      for (const h of hermanos) await regenerarCursoPreservandoEstado(h._id);
+      // Los hermanos cambian de hora → se recolocan de hoy en adelante; lo ya
+      // dictado no se toca.
+      for (const h of hermanos) await recolocarCursoDesdeHoy(h._id);
       grupoResultado = { accion: 'propagar', cursos: hermanos.length + 1 };
     } else if (accionGrupo === 'separar') {
       // Este curso se va con su horario nuevo; los demás siguen como estaban.
@@ -296,7 +296,11 @@ export const PATCH = handlerWithAuth(async (request, ctx: any, session) => {
     );
   }
 
-  await regenerarCursoPreservandoEstado(id);
+  // ⚠ `recolocarCursoDesdeHoy`: sólo cambia de hoy en adelante y por diferencia.
+  // Antes se regeneraba el curso entero (borrar y recrear todo) y editar un curso
+  // perdía el registro de clases ya dictadas (rúbrica, anotaciones, justificaciones).
+  // El guía nuevo reemplaza al anterior sólo en las clases que lo tenían.
+  await recolocarCursoDesdeHoy(id, { guiaAnterior: guiaAsignado(row.guia) });
 
   // Unir va AL FINAL, cuando el curso ya tiene su horario y su guía nuevos: unir
   // antes agruparía con los datos viejos. `unirCursosEnGrupo` regenera los eventos

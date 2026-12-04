@@ -1,5 +1,6 @@
 import 'server-only';
 import { query, transaction } from '@/lib/postgres';
+import { ValidationError } from '@/lib/errors';
 import { resolverCurso } from '@/services/curso-resolver.service';
 import type { PoolClient } from 'pg';
 import { ids } from '@/lib/id-generator';
@@ -348,8 +349,18 @@ export interface RecolocarResult {
  * Nada anterior a hoy cambia. A diferencia de `regenerarCursoPreservandoEstado`, que
  * borra y recrea el curso entero: el 4-dic-2026, declarar el receso de fin de año
  * con esa función reabrió los cierres y perdió datos de meses ya dictados.
+ *
+ * La validez es por fecha Y hora: si el horario cambia de hora el mismo día
+ * (19:00 → 19:15), la clase se recrea a la hora nueva. Y a las clases futuras que
+ * se quedan se les actualizan los datos que vienen del curso (título con el salón,
+ * horario, curso, cupos, enlace de grupo), también en sus agendamientos. El guía y
+ * su Zoom sólo cambian donde la clase tenía al guía ANTERIOR (`guiaAnterior`): una
+ * sesión a la que se le puso un reemplazo a mano lo conserva.
  */
-export async function recolocarCursoDesdeHoy(cursoId: string): Promise<RecolocarResult> {
+export async function recolocarCursoDesdeHoy(
+  cursoId: string,
+  opts: { guiaAnterior?: string | null } = {},
+): Promise<RecolocarResult> {
   const vacio = { borradas: 0, creadas: 0, conRegistro: 0, bookings: 0, alumnos: 0 };
   const curso = (await query<any>(
     `SELECT "_id","campaign","tipoCurso","salon","guia","horarioCurso",
@@ -357,6 +368,11 @@ export async function recolocarCursoDesdeHoy(cursoId: string): Promise<Recolocar
             "grupoHorarioId"
        FROM "CURSOS_CAMPAIGN" WHERE "_id" = $1`, [cursoId])).rows[0];
   if (!curso) return vacio;
+  // IMPULSA tiene su propio calendario (sesiones L-M-V + entrenamientos y
+  // evaluaciones en fechas fijas): recolocarlo con el horario semanal los borraría.
+  if (String(curso.tipoCurso || '').toUpperCase() === 'IMPULSA') {
+    throw new ValidationError('IMPULSA no se recoloca desde aquí: su calendario se materializa en Académico › Crear IMPULSA.');
+  }
   const parsed = parseHorario(curso.horarioCurso);
   const inicio = String(curso.inicioCurso || '').slice(0, 10);
   const fin = String(curso.finalCurso || '').slice(0, 10);
@@ -370,34 +386,80 @@ export async function recolocarCursoDesdeHoy(cursoId: string): Promise<Recolocar
     hasta: await cierreDelCurso(cursoId),
   }));
 
-  const existentes = (await query<{ _id: string; fecha: string; registro: boolean }>(
+  const horaCurso = parsed.hora.length === 4 ? `0${parsed.hora}` : parsed.hora; // "9:00"→"09:00"
+  const existentes = (await query<{ _id: string; fecha: string; hora: string; registro: boolean }>(
     `SELECT c."_id", ((c."dia" AT TIME ZONE '${PLATAFORMA_TZ}')::date)::text AS fecha,
+            to_char(c."dia" AT TIME ZONE '${PLATAFORMA_TZ}', 'HH24:MI') AS hora,
             EXISTS (SELECT 1 FROM "ACADEMICA_BOOKINGS" b
                      WHERE (b."eventoId" = c."_id" OR b."idEvento" = c."_id") AND ${bookingConRegistroSql('b')}) AS registro
        FROM "CALENDARIO" c
-      WHERE c."cursoCampaignId" = $1 AND c."dia" >= NOW()`, [cursoId])).rows;
-  const fechasExistentes = new Set(existentes.map(e => e.fecha));
+      -- Sólo las sesiones regulares que crea el generador: una Recuperación, un taller
+      -- o una nivelación enganchada al curso no son del horario y no se tocan.
+      WHERE c."cursoCampaignId" = $1 AND c."dia" >= NOW() AND UPPER(COALESCE(c."tipo",'SESSION')) = 'SESSION'`, [cursoId])).rows;
 
-  const fuera = existentes.filter(e => e.fecha >= hoy && !validas.has(e.fecha));
+  const fuera = existentes.filter(e => e.fecha >= hoy && (!validas.has(e.fecha) || e.hora !== horaCurso));
   const aBorrar = fuera.filter(e => !e.registro).map(e => e._id);
+  const borrar = new Set(aBorrar);
+  // Una clase con registro que quedó fuera se conserva, y su fecha cuenta como
+  // ocupada para no dejar dos clases el mismo día.
+  const fechasExistentes = new Set(existentes.filter(e => !borrar.has(e._id)).map(e => e.fecha));
   const aCrear = Array.from(validas).filter(f => f >= hoy && !fechasExistentes.has(f)).sort();
   // Una fecha de hoy que ya pasó a otra hora no está en `existentes` (dia < NOW()):
   // no se recrea, porque ya existe en el calendario.
   const hoyYaExiste = (await query<{ n: number }>(
     `SELECT COUNT(*)::int n FROM "CALENDARIO" WHERE "cursoCampaignId" = $1
-        AND ((("dia" AT TIME ZONE '${PLATAFORMA_TZ}')::date)::text) = $2 AND "dia" < NOW()`, [cursoId, hoy])).rows[0].n > 0;
+        AND ((("dia" AT TIME ZONE '${PLATAFORMA_TZ}')::date)::text) = $2 AND "dia" < NOW()
+        AND UPPER(COALESCE("tipo",'SESSION')) = 'SESSION'`, [cursoId, hoy])).rows[0].n > 0;
   const crear = hoyYaExiste ? aCrear.filter(f => f !== hoy) : aCrear;
 
   if (aBorrar.length) {
     await query(`DELETE FROM "ACADEMICA_BOOKINGS" WHERE "eventoId" = ANY($1) OR "idEvento" = ANY($1)`, [aBorrar]);
     await query(`DELETE FROM "CALENDARIO" WHERE "_id" = ANY($1)`, [aBorrar]);
   }
+
+  // Las clases futuras que se quedan toman los datos actuales del curso.
+  const quedan = existentes.filter(e => !borrar.has(e._id) && e.fecha >= hoy);
+  if (quedan.length) {
+    const salon = (curso.salon || '').trim();
+    const titulo = [curso.campaign, curso.tipoCurso, salon].filter(Boolean).join(' - ');
+    const grupo = (curso.grupoHorarioId || '').trim() || null;
+    await query(
+      `UPDATE "CALENDARIO" c
+          SET "titulo" = $2, "tituloONivel" = $2, "nombreEvento" = $3, "nivel" = $4,
+              "limiteUsuarios" = $5, "eventoCompartidoId" = v.grupo::uuid, "_updatedDate" = NOW()
+         FROM unnest($1::text[], $6::text[]) AS v(id, grupo)
+        WHERE c."_id" = v.id`,
+      [quedan.map(e => e._id), titulo, curso.horarioCurso, curso.tipoCurso, Number(curso.numeroUsuarios) || 0,
+       quedan.map(e => (grupo ? eventoCompartidoIdDeGrupo(grupo, `${e.fecha} ${e.hora}`) : null))]);
+
+    const guiaNueva = (curso.guia || '').trim();
+    if (opts.guiaAnterior !== undefined && (opts.guiaAnterior || '').trim() !== guiaNueva) {
+      const zoom = guiaNueva
+        ? ((await query<{ zoom: string | null }>(`SELECT "zoom" FROM "GUIAS" WHERE "_id" = $1`, [guiaNueva])).rows[0]?.zoom || '').trim() || null
+        : null;
+      await query(
+        `UPDATE "CALENDARIO" SET "advisor" = $2, "linkZoom" = $3, "_updatedDate" = NOW()
+          WHERE "_id" = ANY($1) AND COALESCE("advisor",'') = $4`,
+        [quedan.map(e => e._id), guiaNueva, zoom, (opts.guiaAnterior || '').trim()]);
+    }
+    // Los agendamientos copian del evento (respeta el guía de reemplazo puesto a mano).
+    await query(
+      `UPDATE "ACADEMICA_BOOKINGS" b
+          SET "advisor" = COALESCE(c."advisor", ''), "linkZoom" = c."linkZoom",
+              "tituloONivel" = c."tituloONivel", "nombreEvento" = c."nombreEvento"
+         FROM "CALENDARIO" c
+        WHERE c."_id" = ANY($1) AND (b."eventoId" = c."_id" OR b."idEvento" = c."_id")`,
+      [quedan.map(e => e._id)]);
+  }
+
   if (crear.length) await insertarEventosCurso(curso, crear);           // también re-mapea las lecciones
   else if (aBorrar.length) { try { await mapearLeccionesSalon(cursoId); } catch { /* best-effort */ } }
 
-  // Agendar a los alumnos en las clases nuevas (sólo futuras: el pasado no se toca).
+  // Agendar a los alumnos en las clases futuras que les falten (el pasado no se
+  // toca). Idempotente: sólo crea lo que falta — también cubre a alumnos que
+  // llegaron con el curso al cambiarle horario o salón.
   let bookings = 0, alumnos = 0;
-  if (crear.length) {
+  {
     const est = (await query<any>(
       `SELECT DISTINCT a."_id" AS acaid, a."numeroId", a."primerNombre", a."primerApellido", a."celular", a."plataforma"
          FROM "PEOPLE" p JOIN "ACADEMICA" a ON a."peopleId" = p."_id"

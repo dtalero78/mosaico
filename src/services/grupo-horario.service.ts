@@ -4,7 +4,7 @@ import { query } from '@/lib/postgres';
 import { ValidationError, NotFoundError } from '@/lib/errors';
 import { motivoNoAgrupable, MAX_CURSOS_GRUPO, guiaDelGrupo, etiquetaCurso } from '@/lib/grupo-horario';
 import { chocanCursos, describirColision, guiaAsignado, ULTIMA_CLASE_SQL } from '@/services/colision-guia.service';
-import { regenerarCursoPreservandoEstado } from '@/services/cursos-campaign-eventos.service';
+import { recolocarCursoDesdeHoy } from '@/services/cursos-campaign-eventos.service';
 
 /**
  * Grupos de salón: hasta 3 cursos de la misma campaña que comparten guía y
@@ -88,6 +88,7 @@ export async function unirCursosEnGrupo(cursoIds: string[]): Promise<{
   // ya con el guía correcto (si no, saldrían sin sala de Zoom).
   const guia = guiaDelGrupo(cursos);
   const sinGuia = cursos.filter(c => !String(c.guia ?? '').trim());
+  const idsSinGuia = new Set(sinGuia.map(c => c._id));
   const guiaAsignadoA: string[] = [];
   if (guia && sinGuia.length) {
     await query(
@@ -115,16 +116,14 @@ export async function unirCursosEnGrupo(cursoIds: string[]): Promise<{
     [grupoHorarioId, idsUnicos]
   );
 
-  // Regenerar para que los eventos nazcan con el eventoCompartidoId del grupo.
-  // ⚠ `regenerarCursoPreservandoEstado` y NO `generarEventosCurso` a secas: el
-  // segundo borra y recrea los eventos, dejando huérfanos los agendamientos de
-  // los alumnos (en el primer caso real eran 279). Éste hace snapshot de la
-  // asistencia, regenera y la vuelve a aplicar.
+  // Recolocar de hoy en adelante: las clases futuras toman el eventoCompartidoId del
+  // grupo (y el guía, en los cursos que no tenían). Las ya dictadas no se tocan:
+  // antes se regeneraba el curso entero y se perdía su registro.
   let eventosRegenerados = 0;
   let bookingsRegenerados = 0;
   for (const c of cursos) {
-    const r = await regenerarCursoPreservandoEstado(c._id);
-    eventosRegenerados += r.eventos;
+    const r = await recolocarCursoDesdeHoy(c._id, idsSinGuia.has(c._id) ? { guiaAnterior: '' } : {});
+    eventosRegenerados += r.creadas;
     bookingsRegenerados += r.bookings;
   }
 
@@ -168,13 +167,13 @@ export async function deshacerGrupo(opts: { grupoHorarioId?: string; cursoId?: s
     [ids]
   );
 
-  // Regenerar para que sus eventos pierdan el eventoCompartidoId, preservando
-  // la asistencia ya marcada (igual que al unir).
+  // Recolocar de hoy en adelante para que sus clases futuras pierdan el
+  // eventoCompartidoId (igual que al unir; lo ya dictado no se toca).
   let eventosRegenerados = 0;
   let bookingsRegenerados = 0;
   for (const c of antes) {
-    const r = await regenerarCursoPreservandoEstado(c._id);
-    eventosRegenerados += r.eventos;
+    const r = await recolocarCursoDesdeHoy(c._id);
+    eventosRegenerados += r.creadas;
     bookingsRegenerados += r.bookings;
   }
 
