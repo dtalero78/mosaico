@@ -321,7 +321,7 @@ export default function FestivosPage() {
                     {preview.yaDictadas > 0 && (
                       <p className="text-red-700 mt-2">
                         ⚠ {preview.yaDictadas} agendamiento(s) de ese día ya tienen asistencia u otro
-                        registro. Declararlo y recolocar los borraría.
+                        registro. Al recolocar, esas clases NO se borran (quedan en su fecha); revísalas a mano.
                       </p>
                     )}
                     {preview.cursos.length > 0 && (
@@ -354,8 +354,9 @@ export default function FestivosPage() {
               <h2 className="text-lg font-semibold text-amber-900">Clases por recolocar</h2>
               <p className="text-amber-800 mt-1">
                 Hay <strong>{totalPendientes}</strong> clase(s) programadas en días ya declarados
-                festivos. Declarar el día no mueve las clases ya creadas: recolocarlas regenera
-                esos cursos y corre las sesiones al final, conservando la asistencia ya marcada.
+                festivos. Declarar el día no mueve las clases ya creadas: recolocar quita las clases
+                de esos días y las corre al final del curso. Sólo cambia de hoy en adelante: las
+                clases pasadas y las que no se mueven quedan intactas, con su asistencia y su registro.
               </p>
               <ul className="mt-3 text-sm text-amber-900">
                 {pendientes.map((p) => (

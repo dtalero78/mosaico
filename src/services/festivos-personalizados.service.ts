@@ -298,8 +298,9 @@ export async function impulsaEnFechas(fechas: string[]) {
  * Regenera UN curso para que su calendario refleje los festivos: los eventos ya
  * creados no se mueven solos.
  *
- * Usa `regenerarCursoPreservandoEstado` —no `generarEventosCurso`— porque el
- * segundo deja huérfanos los agendamientos de los alumnos.
+ * Usa `recolocarCursoDesdeHoy`: sólo mueve de hoy en adelante y por diferencia (las
+ * clases que no cambian conservan id, agendamientos y cierre). Antes regeneraba el
+ * curso entero y el 4-dic-2026 eso reabrió y borró datos de meses ya dictados.
  */
 export async function regenerarUnCurso(cursoId: string) {
   const curso = await queryOne<{ tipoCurso: string }>(
@@ -313,9 +314,9 @@ export async function regenerarUnCurso(cursoId: string) {
       'IMPULSA no se regenera desde aquí: su calendario se materializa en Académico › Crear IMPULSA, con sus propios días sin clase.'
     );
   }
-  const { regenerarCursoPreservandoEstado } = await import('./cursos-campaign-eventos.service');
-  const r = await regenerarCursoPreservandoEstado(cursoId);
-  return { eventos: r.eventos, bookings: r.bookings, alumnos: r.alumnos };
+  const { recolocarCursoDesdeHoy } = await import('./cursos-campaign-eventos.service');
+  const r = await recolocarCursoDesdeHoy(cursoId);
+  return { eventos: r.creadas, borradas: r.borradas, conRegistro: r.conRegistro, bookings: r.bookings, alumnos: r.alumnos };
 }
 
 /**

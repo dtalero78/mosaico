@@ -328,6 +328,96 @@ export async function regenerarCursoPreservandoEstado(
   return { eventos, bookings, alumnos: est.length, estadoReaplicado, estadoSinMatch };
 }
 
+export interface RecolocarResult {
+  borradas: number;      // clases futuras que ahora caen en un día sin clase
+  creadas: number;       // clases nuevas (al final del curso) para conservar el total
+  conRegistro: number;   // clases que debían borrarse pero ya tienen registro: se dejan
+  bookings: number;
+  alumnos: number;
+}
+
+/**
+ * Recoloca el calendario de UN curso SÓLO DE HOY EN ADELANTE, por diferencia.
+ *
+ * Calcula las fechas que el curso debería tener (con festivos, feriados y
+ * suspensiones) y las compara con los eventos que ya tiene:
+ *   - un evento cuya fecha sigue siendo válida NO se toca (mismo id, mismos
+ *     agendamientos, mismo cierre);
+ *   - un evento futuro cuya fecha ya no es válida se borra con sus agendamientos;
+ *   - una fecha válida futura sin evento se crea (y se agenda a los alumnos).
+ * Nada anterior a hoy cambia. A diferencia de `regenerarCursoPreservandoEstado`, que
+ * borra y recrea el curso entero: el 4-dic-2026, declarar el receso de fin de año
+ * con esa función reabrió los cierres y perdió datos de meses ya dictados.
+ */
+export async function recolocarCursoDesdeHoy(cursoId: string): Promise<RecolocarResult> {
+  const vacio = { borradas: 0, creadas: 0, conRegistro: 0, bookings: 0, alumnos: 0 };
+  const curso = (await query<any>(
+    `SELECT "_id","campaign","tipoCurso","salon","guia","horarioCurso",
+            "inicioCurso"::text AS "inicioCurso", "finalCurso"::text AS "finalCurso", "numeroUsuarios",
+            "grupoHorarioId"
+       FROM "CURSOS_CAMPAIGN" WHERE "_id" = $1`, [cursoId])).rows[0];
+  if (!curso) return vacio;
+  const parsed = parseHorario(curso.horarioCurso);
+  const inicio = String(curso.inicioCurso || '').slice(0, 10);
+  const fin = String(curso.finalCurso || '').slice(0, 10);
+  if (!parsed || !inicio || !fin) return vacio;
+
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: PLATAFORMA_TZ }).format(new Date());
+  const validas = new Set(calcularFechasCurso({
+    inicio, fin, dias: parsed.dias,
+    noHayClase: await diasSinClaseCurso(cursoId),
+    max: MAX_EVENTOS_POR_CURSO,
+    hasta: await cierreDelCurso(cursoId),
+  }));
+
+  const existentes = (await query<{ _id: string; fecha: string; registro: boolean }>(
+    `SELECT c."_id", ((c."dia" AT TIME ZONE '${PLATAFORMA_TZ}')::date)::text AS fecha,
+            EXISTS (SELECT 1 FROM "ACADEMICA_BOOKINGS" b
+                     WHERE (b."eventoId" = c."_id" OR b."idEvento" = c."_id") AND ${bookingConRegistroSql('b')}) AS registro
+       FROM "CALENDARIO" c
+      WHERE c."cursoCampaignId" = $1 AND c."dia" >= NOW()`, [cursoId])).rows;
+  const fechasExistentes = new Set(existentes.map(e => e.fecha));
+
+  const fuera = existentes.filter(e => e.fecha >= hoy && !validas.has(e.fecha));
+  const aBorrar = fuera.filter(e => !e.registro).map(e => e._id);
+  const aCrear = Array.from(validas).filter(f => f >= hoy && !fechasExistentes.has(f)).sort();
+  // Una fecha de hoy que ya pasó a otra hora no está en `existentes` (dia < NOW()):
+  // no se recrea, porque ya existe en el calendario.
+  const hoyYaExiste = (await query<{ n: number }>(
+    `SELECT COUNT(*)::int n FROM "CALENDARIO" WHERE "cursoCampaignId" = $1
+        AND ((("dia" AT TIME ZONE '${PLATAFORMA_TZ}')::date)::text) = $2 AND "dia" < NOW()`, [cursoId, hoy])).rows[0].n > 0;
+  const crear = hoyYaExiste ? aCrear.filter(f => f !== hoy) : aCrear;
+
+  if (aBorrar.length) {
+    await query(`DELETE FROM "ACADEMICA_BOOKINGS" WHERE "eventoId" = ANY($1) OR "idEvento" = ANY($1)`, [aBorrar]);
+    await query(`DELETE FROM "CALENDARIO" WHERE "_id" = ANY($1)`, [aBorrar]);
+  }
+  if (crear.length) await insertarEventosCurso(curso, crear);           // también re-mapea las lecciones
+  else if (aBorrar.length) { try { await mapearLeccionesSalon(cursoId); } catch { /* best-effort */ } }
+
+  // Agendar a los alumnos en las clases nuevas (sólo futuras: el pasado no se toca).
+  let bookings = 0, alumnos = 0;
+  if (crear.length) {
+    const est = (await query<any>(
+      `SELECT DISTINCT a."_id" AS acaid, a."numeroId", a."primerNombre", a."primerApellido", a."celular", a."plataforma"
+         FROM "PEOPLE" p JOIN "ACADEMICA" a ON a."peopleId" = p."_id"
+        WHERE p."tipoUsuario" = 'BENEFICIARIO'
+          AND p."campaign" = $1 AND p."tipoCurso" = $2 AND p."horarioCurso" = $3 AND p."salon" IS NOT DISTINCT FROM $4
+          AND ${esAprobadoSql('p."aprobacion"')}
+          AND COALESCE(p."contrato",'') NOT LIKE 'PRB-%'`,
+      [curso.campaign, curso.tipoCurso, curso.horarioCurso, curso.salon])).rows;
+    alumnos = est.length;
+    for (const s of est) {
+      bookings += await generarBookingsBeneficiario(s.acaid, {
+        campaign: curso.campaign, tipoCurso: curso.tipoCurso, horarioCurso: curso.horarioCurso, salon: curso.salon,
+        numeroId: s.numeroId, primerNombre: s.primerNombre, primerApellido: s.primerApellido,
+        celular: s.celular, plataforma: s.plataforma,
+      }, { soloFuturos: true });
+    }
+  }
+  return { borradas: aBorrar.length, creadas: crear.length, conRegistro: fuera.length - aBorrar.length, bookings, alumnos };
+}
+
 export interface BeneficiarioParaBookings {
   campaign?: string | null;
   tipoCurso?: string | null;
