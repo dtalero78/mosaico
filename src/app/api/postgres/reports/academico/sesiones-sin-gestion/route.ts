@@ -33,10 +33,13 @@ import { handlerWithAuth, successResponse } from '@/lib/api-helpers';
 import { requirePermission } from '@/lib/api-permissions';
 import { AcademicoPermission } from '@/types/permissions';
 import { ValidationError } from '@/lib/errors';
-import { queryMany } from '@/lib/postgres';
+import { queryMany, queryOne } from '@/lib/postgres';
 import { alcancePorGuia } from '@/services/guia-sesion.service';
 import { autorizacionesDe, puedeAutorizarGestion } from '@/services/autorizacion-gestion.service';
 import { sesionVencida } from '@/lib/autorizacion-gestion';
+
+/** Filas máximas que se devuelven (las más recientes). El total real va aparte. */
+const LIMIT_FILAS = 2000;
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 const TZ_REGEX = /^[A-Za-z_]+\/[A-Za-z_+\-0-9]+(\/[A-Za-z_+\-0-9]+)?$/;
@@ -80,6 +83,12 @@ export const GET = handlerWithAuth(async (request, _ctx, session) => {
   if (advisorId) { conds.push(`c."advisor" = $${p++}`); params.push(advisorId); }
   if (tipo)      { conds.push(`c."tipo" = $${p++}`);    params.push(tipo); }
 
+  // Total real del rango: la lista se corta en LIMIT_FILAS y, sin esto, la
+  // pantalla mostraría el tope como si fuera el total.
+  const totalRow = await queryOne<{ n: string }>(
+    `SELECT COUNT(*) AS n FROM "CALENDARIO" c WHERE ${conds.join(' AND ')}`, params);
+  const totalReal = Number(totalRow?.n ?? 0);
+
   const rows = await queryMany<any>(
     `SELECT
        c."_id"                                                  AS "eventoId",
@@ -106,7 +115,7 @@ export const GET = handlerWithAuth(async (request, _ctx, session) => {
      ) agg ON true
      WHERE ${conds.join(' AND ')}
      ORDER BY c."dia" DESC, adv."nombreCompleto" ASC NULLS LAST
-     LIMIT 2000`,
+     LIMIT ${LIMIT_FILAS}`,
     params,
   );
 
@@ -138,7 +147,7 @@ export const GET = handlerWithAuth(async (request, _ctx, session) => {
   }));
 
   return successResponse({
-    items, total: items.length, soloPropios,
+    items, total: items.length, totalReal, recortado: totalReal > items.length, limite: LIMIT_FILAS, soloPropios,
     puedeAutorizar: await puedeAutorizarGestion(session),
     rangoFiltro,
   });

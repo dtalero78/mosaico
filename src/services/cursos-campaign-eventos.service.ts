@@ -257,6 +257,18 @@ export async function regenerarCursoPreservandoEstado(
     [cursoId]
   )).rows;
 
+  // El cierre de la sesión (lo que hace el guía con «Registrar Sesión», o un cierre
+  // de Coordinación) vive en el EVENTO. Se guarda por instante del evento y se
+  // repone abajo: sin esto, regenerar devolvía a «Procesos sin gestión» sesiones ya
+  // cerradas (pasó el 4-dic-2026 con 1.838 sesiones de 76 cursos).
+  const cierres = (await query<any>(
+    `SELECT c."dia", c."sesionCerrada", c."fechaCierreSesion", c."motivoCierre", c."timeout", c."notasadvisor"
+       FROM "CALENDARIO" c
+      WHERE c."cursoCampaignId" = $1
+        AND (c."sesionCerrada" IS TRUE OR c."timeout" IS NOT NULL OR COALESCE(c."notasadvisor",'') <> '')`,
+    [cursoId]
+  )).rows;
+
   // 1) Borrar bookings del curso
   await query(
     `DELETE FROM "ACADEMICA_BOOKINGS" b USING "CALENDARIO" c
@@ -266,6 +278,22 @@ export async function regenerarCursoPreservandoEstado(
 
   // 2) Regenerar eventos (el motor por defecto descuenta festivos + suspensiones)
   const eventos = await regenerarEventos(curso);
+
+  // 2b) Reponer el cierre de las sesiones que siguen en la misma fecha y hora.
+  if (cierres.length) {
+    await query(
+      `UPDATE "CALENDARIO" c
+          SET "sesionCerrada" = v.cerrada, "fechaCierreSesion" = v.fcierre, "motivoCierre" = v.motivo,
+              "timeout" = v.tout, "notasadvisor" = v.notas
+         FROM (SELECT unnest($2::timestamptz[]) AS dia, unnest($3::boolean[]) AS cerrada,
+                      unnest($4::timestamptz[]) AS fcierre, unnest($5::text[]) AS motivo,
+                      unnest($6::text[]) AS tout, unnest($7::text[]) AS notas) v
+        WHERE c."cursoCampaignId" = $1 AND c."dia" = v.dia`,
+      [cursoId, cierres.map((x: any) => x.dia), cierres.map((x: any) => x.sesionCerrada === true),
+       cierres.map((x: any) => x.fechaCierreSesion), cierres.map((x: any) => x.motivoCierre),
+       cierres.map((x: any) => x.timeout), cierres.map((x: any) => x.notasadvisor)]
+    );
+  }
 
   // 3) Regenerar bookings por alumno
   let bookings = 0;

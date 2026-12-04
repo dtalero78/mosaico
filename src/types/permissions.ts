@@ -230,6 +230,7 @@ export enum AcademicoPermission {
 
   // Sesiones sin gestión — backlog de eventos pasados sin cerrar
   SESIONES_SIN_GESTION_VER   = 'ACADEMICO.SESIONES_SIN_GESTION.VER',
+  SESIONES_SIN_GESTION_CERRAR = 'ACADEMICO.SESIONES_SIN_GESTION.CERRAR',
 
   // Reporte Académico sin gestión — salones que no cerraron su informe semanal
   RPT_ACADEMICO_SIN_GESTION_VER = 'ACADEMICO.RPT_ACADEMICO_SIN_GESTION.VER',

@@ -7,6 +7,7 @@ import { PermissionGuard } from '@/components/permissions/PermissionGuard'
 import { AcademicoPermission, Role } from '@/types/permissions'
 import { usePermissions } from '@/hooks/usePermissions'
 import { MENSAJE_FUERA_DE_VENTANA } from '@/lib/reporte-academico-ventana'
+import ReporteAcademicoCursosTab from '@/components/academic/ReporteAcademicoCursosTab'
 
 // `manual: false` = "Asistió", que se calcula solo con la asistencia marcada en
 // cada sesión de la semana. Los otros 9 salen de la rúbrica de las sesiones y
@@ -76,6 +77,8 @@ export default function ReporteAcademicoPage() {
   // Quien revisa (Coordinación / admin): corrige los criterios, cierra en
   // definitivo con «Guardar informe» y envía al apoderado. Nunca un Guía.
   const esRevisor = !permLoading && !esGuia && puedeRevisar
+  // Pestaña «Cursos»: cierre en bloque de informes; sólo para quien revisa.
+  const [tabRpt, setTabRpt] = useState<'informe' | 'cursos'>('informe')
 
   // Selección (individual/masivo) + estado de la acción en bloque.
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set())
@@ -353,6 +356,19 @@ export default function ReporteAcademicoPage() {
             ? <>Como revisor puedes corregirlos con clic (cumplió todas → algunas → no cumplió); el punto morado indica una corrección a mano. <b>Guardar informe</b> lo cierra en definitivo y habilita el envío a los apoderados.</>
             : <>El Guía escribe el comentario y la actividad individual y lo envía a revisión; Coordinación lo cierra y lo envía a los apoderados.</>} No aplica a IMPULSA.</p>
 
+          {esRevisor && (
+            <div className="no-print border-b border-gray-200 flex gap-1 mb-4">
+              {([['informe', 'Informe del salón'], ['cursos', 'Cursos']] as const).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setTabRpt(k)}
+                  className={`px-4 py-2 text-sm font-medium border-b-2 ${tabRpt === k ? 'border-purple-700 text-purple-800' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          )}
+          {esRevisor && tabRpt === 'cursos' && <ReporteAcademicoCursosTab />}
+
+          <div className={esRevisor && tabRpt === 'cursos' ? 'hidden' : ''}>
           {/* Filtros */}
           <div className="no-print flex flex-wrap items-end gap-3 bg-white border border-gray-200 rounded-xl p-4 shadow-sm mb-4">
             <div className="flex flex-col gap-1">
@@ -746,6 +762,7 @@ export default function ReporteAcademicoPage() {
               </div>
             </div>
           )}
+          </div>
         </div>
       </PermissionGuard>
     </DashboardLayout>

@@ -763,6 +763,13 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     description: 'Acceso a /dashboard/academic/sesiones-sin-gestion (menú Académico › Guías › Procesos sin gestión). Pestañas "Sesiones académicas" y "Eventos administrativos": eventos pasados sin registrar, con filtros por fecha y guía. Muestra inscritos/asistencia marcada para detectar si el guía empezó pero no cerró, y un acceso directo al panel del evento. El rol GUIA ve SÓLO sus propias sesiones y eventos; los demás roles ven los de todos los guías.',
   },
   {
+    code: AcademicoPermission.SESIONES_SIN_GESTION_CERRAR,
+    module: Module.ACADEMICO,
+    section: 'Procesos sin gestión',
+    name: '↳ Cierre masivo de sesiones',
+    description: 'Casilla por fila y botón «Cerrar seleccionadas» en la pestaña "Sesiones académicas" de Procesos sin gestión. Cierra en bloque las sesiones pasadas sin registrar, con motivo obligatorio: Time Out = hora de fin de la clase, notas del guía conservadas, sin tocar la asistencia. Quedan como «Cierre masivo» (o «Sin asistentes» si nadie tiene asistencia) y no cuentan como gestión de Coordinación. Deja copia en PURGE_LOG. Validado en el servidor; el rol GUIA nunca puede usarlo.',
+  },
+  {
     code: AcademicoPermission.RPT_ACADEMICO_SIN_GESTION_VER,
     module: Module.ACADEMICO,
     section: 'Procesos sin gestión',

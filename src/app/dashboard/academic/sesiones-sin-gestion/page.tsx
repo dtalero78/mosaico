@@ -127,6 +127,8 @@ export default function SesionesSinGestionPage() {
 
   const [items, setItems] = useState<Item[]>([])
   const [adminItems, setAdminItems] = useState<AdminItem[]>([])
+  // La lista viene recortada a las más recientes; el total real lo calcula el servidor.
+  const [recorte, setRecorte] = useState<{ totalReal: number; limite: number } | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('academicas')
@@ -137,6 +139,10 @@ export default function SesionesSinGestionPage() {
   const verSesiones = hasPermission(AcademicoPermission.SESIONES_SIN_GESTION_VER)
   const verReporte = hasPermission(AcademicoPermission.RPT_ACADEMICO_SIN_GESTION_VER)
   const esGuia = isRole(Role.ADVISOR) // Role.ADVISOR = 'GUIA'
+  // Cierre masivo (casilla por fila). El servidor lo vuelve a validar.
+  const puedeCerrar = !esGuia && hasPermission(AcademicoPermission.SESIONES_SIN_GESTION_CERRAR)
+  const [seleccion, setSeleccion] = useState<Set<string>>(new Set())
+  const [cierre, setCierre] = useState<{ motivo: string; enviando: boolean } | null>(null)
   // Lo dice el servidor con cada lista: permiso propio y no ser guía.
   const [puedeAutorizar, setPuedeAutorizar] = useState(false)
   const { data: sesion } = useSession()
@@ -186,12 +192,14 @@ export default function SesionesSinGestionPage() {
       const [jAc, jAd] = await Promise.all([rAc.json(), rAd.json()])
       if (!rAc.ok || !jAc.success) throw new Error(jAc?.error || `Error ${rAc.status}`)
       setItems(jAc.items as Item[])
+      setSeleccion(new Set())
+      setRecorte(jAc.recortado ? { totalReal: Number(jAc.totalReal), limite: Number(jAc.limite) } : null)
       setPuedeAutorizar(jAc.puedeAutorizar === true)
       if (rAd.ok && jAd.success) setAdminItems(jAd.items as AdminItem[])
       else setAdminItems([])
     } catch (e: any) {
       setError(e?.message || 'Error al cargar')
-      setItems([]); setAdminItems([])
+      setItems([]); setAdminItems([]); setRecorte(null)
     } finally {
       setLoading(false)
     }
@@ -278,6 +286,39 @@ export default function SesionesSinGestionPage() {
     return `/panel-advisor?${qs}`
   }
 
+  // ── Cierre masivo ──────────────────────────────────────────────────────────
+  const visiblesIds = itemsFiltrados.map(i => i.eventoId)
+  const selVisibles = visiblesIds.filter(id => seleccion.has(id)).length
+  const toggleSel = (id: string) => setSeleccion(prev => {
+    const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n
+  })
+  const toggleSelTodas = () => setSeleccion(prev => {
+    const n = new Set(prev)
+    if (selVisibles === visiblesIds.length) visiblesIds.forEach(id => n.delete(id))
+    else visiblesIds.forEach(id => n.add(id))
+    return n
+  })
+  const confirmarCierre = async () => {
+    if (!cierre) return
+    const ids = visiblesIds.filter(id => seleccion.has(id))
+    setCierre({ ...cierre, enviando: true })
+    try {
+      const r = await fetch('/api/postgres/reports/academico/sesiones-sin-gestion/cerrar', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ eventoIds: ids, motivo: cierre.motivo }),
+      })
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok || !j?.success) throw new Error(j?.details || j?.error || `Error ${r.status}`)
+      toast.success(`${j.cerradas} sesión(es) cerradas` + (j.SIN_ASISTENTES ? ` (${j.SIN_ASISTENTES} sin asistentes)` : '')
+        + (j.omitidas ? ` · ${j.omitidas} omitida(s): ya estaban cerradas o aún no ocurren` : ''), { duration: 7000 })
+      setCierre(null)
+      await load()
+    } catch (e: any) {
+      toast.error(e?.message || 'No se pudo cerrar', { duration: 7000 })
+      setCierre(c => (c ? { ...c, enviando: false } : c))
+    }
+  }
+
   const resetToDefault = () => {
     setStartDate(yesterdayLocal())
     setEndDate(yesterdayLocal())
@@ -320,7 +361,7 @@ export default function SesionesSinGestionPage() {
             {verSesiones && (
               <button type="button" onClick={() => setTab('academicas')}
                 className={`px-4 py-2 text-sm font-medium border-b-2 ${tab === 'academicas' ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
-                Sesiones académicas ({itemsFiltrados.length})
+                Sesiones académicas ({(recorte && !campaign ? recorte.totalReal : itemsFiltrados.length).toLocaleString()})
               </button>
             )}
             {verSesiones && (
@@ -426,12 +467,24 @@ export default function SesionesSinGestionPage() {
 
           {/* KPIs */}
           <div className={`grid grid-cols-2 ${esGuia ? 'md:grid-cols-4' : 'md:grid-cols-5'} gap-3`}>
-            <Kpi label="Total sin gestionar" value={stats.total.toLocaleString()} color="amber" />
+            <Kpi label="Total sin gestionar"
+              value={(recorte && !campaign ? recorte.totalReal : stats.total).toLocaleString()}
+              sub={recorte ? `se listan las ${recorte.limite.toLocaleString()} más recientes` : undefined}
+              color="amber" />
             <Kpi label="Sin asistencia marcada" value={stats.sinAsistencia.toLocaleString()} sub={esGuia ? 'no se marcó asistencia' : 'el guía no entró o no marcó'} color="red" />
             {!esGuia && <Kpi label="Guías involucrados" value={stats.advisorsDistintos.toLocaleString()} color="indigo" />}
             <Kpi label="Autorizadas" value={`${stats.autorizadas} / ${stats.vencidas}`} sub={esGuia ? 'vencidas que puedes gestionar' : 'de las vencidas (columna Autoriza)'} color="emerald" />
             <Kpi label="Rango" value={startDate === endDate ? fechaCorta(startDate + 'T12:00') : `${fechaCorta(startDate + 'T12:00')} → ${fechaCorta(endDate + 'T12:00')}`} color="gray" />
           </div>
+
+          {recorte && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-900">
+              El rango tiene <b>{recorte.totalReal.toLocaleString()}</b> sesiones sin gestionar; se muestran las{' '}
+              <b>{recorte.limite.toLocaleString()}</b> más recientes. Las demás tarjetas
+              {campaign ? ', el filtro de campaña' : ''} y la tabla cuentan sólo esas.
+              Acota el rango de fechas o el guía para ver el resto.
+            </div>
+          )}
 
           {/* Error */}
           {error && (
@@ -524,6 +577,19 @@ export default function SesionesSinGestionPage() {
           )}
 
           {/* Tabla — sesiones académicas (tab por defecto) */}
+          {verSesiones && tab === 'academicas' && puedeCerrar && selVisibles > 0 && (
+            <div className="flex items-center justify-between gap-3 bg-indigo-50 border border-indigo-200 rounded-xl px-4 py-2.5">
+              <span className="text-sm text-indigo-900"><b>{selVisibles.toLocaleString()}</b> sesión(es) seleccionada(s)</span>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setSeleccion(new Set())}
+                  className="px-3 py-1.5 text-sm border border-gray-300 bg-white rounded-lg text-gray-700 hover:bg-gray-50">Limpiar</button>
+                <button type="button" onClick={() => setCierre({ motivo: '', enviando: false })}
+                  className="px-3 py-1.5 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium">
+                  Cerrar seleccionadas ({selVisibles.toLocaleString()})
+                </button>
+              </div>
+            </div>
+          )}
           {verSesiones && tab === 'academicas' && (
           <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
             {loading ? (
@@ -540,6 +606,15 @@ export default function SesionesSinGestionPage() {
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr className="text-xs text-gray-500 uppercase">
+                    {puedeCerrar && (
+                      <th className="px-3 py-2 w-10">
+                        <input type="checkbox" aria-label="Marcar todas las visibles para cerrar"
+                          title="Marcar todas las visibles para cerrar"
+                          checked={visiblesIds.length > 0 && selVisibles === visiblesIds.length}
+                          ref={el => { if (el) el.indeterminate = selVisibles > 0 && selVisibles < visiblesIds.length }}
+                          onChange={toggleSelTodas} className="h-4 w-4 rounded border-gray-300 text-red-600" />
+                      </th>
+                    )}
                     {!esGuia && <th className="text-left font-medium px-3 py-2">Guía</th>}
                     <th className="text-left font-medium px-3 py-2 w-24">Tipo</th>
                     <th className="text-left font-medium px-3 py-2">Campaña · Curso · Salón</th>
@@ -558,6 +633,12 @@ export default function SesionesSinGestionPage() {
                     const sinAsistencia = it.asistioMarcados === 0
                     return (
                       <tr key={it.eventoId} className={`border-b border-gray-50 last:border-0 hover:bg-gray-50 ${sinAsistencia ? 'bg-red-50/30' : ''}`}>
+                        {puedeCerrar && (
+                          <td className="px-3 py-2">
+                            <input type="checkbox" aria-label="Seleccionar para cerrar" checked={seleccion.has(it.eventoId)}
+                              onChange={() => toggleSel(it.eventoId)} className="h-4 w-4 rounded border-gray-300 text-red-600" />
+                          </td>
+                        )}
                         {!esGuia && (
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2">
@@ -621,6 +702,39 @@ export default function SesionesSinGestionPage() {
               </table>
             )}
           </div>
+          )}
+
+          {cierre && (
+            <div className="fixed inset-0 z-[120] bg-black/50 flex items-center justify-center p-4" onClick={() => !cierre.enviando && setCierre(null)}>
+              <div className="w-full max-w-lg bg-white rounded-xl shadow-2xl" onClick={e => e.stopPropagation()}>
+                <div className="px-5 py-3 border-b">
+                  <h3 className="text-lg font-semibold text-gray-900">Cerrar {selVisibles.toLocaleString()} sesión(es)</h3>
+                </div>
+                <div className="p-5 space-y-3 text-sm text-gray-700">
+                  <p>Las sesiones quedan <b>registradas</b> y salen de esta lista:</p>
+                  <ul className="list-disc pl-5 space-y-1 text-gray-600">
+                    <li>Time Out = hora de fin de la clase.</li>
+                    <li>La asistencia <b>no se toca</b>: queda como la marcó el guía.</li>
+                    <li>Las notas del guía se conservan; si no hay, queda una nota con tu motivo.</li>
+                    <li>Quedan como «Cierre masivo» (o «Sin asistentes» si nadie tiene asistencia) y no cuentan como gestión de Coordinación.</li>
+                  </ul>
+                  <label className="block">
+                    <span className="block font-medium text-gray-700 mb-1">Motivo *</span>
+                    <textarea rows={3} value={cierre.motivo} onChange={e => setCierre({ ...cierre, motivo: e.target.value })}
+                      placeholder="Por qué se cierran estas sesiones (mínimo 10 caracteres)"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                  </label>
+                </div>
+                <div className="px-5 py-3 border-t flex justify-end gap-2">
+                  <button type="button" disabled={cierre.enviando} onClick={() => setCierre(null)}
+                    className="px-4 py-2 text-sm border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50">Cancelar</button>
+                  <button type="button" onClick={confirmarCierre} disabled={cierre.enviando || cierre.motivo.trim().length < 10}
+                    className="px-4 py-2 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50 font-medium">
+                    {cierre.enviando ? 'Cerrando…' : 'Cerrar sesiones'}
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
 
           {lote.pendiente && (
