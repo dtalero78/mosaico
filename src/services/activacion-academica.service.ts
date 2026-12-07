@@ -41,12 +41,18 @@ export async function activarElegibles(opts: { academicaIds?: string[] } = {}): 
   const rows = (await query<any>(
     `SELECT a."_id", a."numeroId", a."userLogin", a."primerNombre", a."primerApellido",
             p."campaign" AS "pcampaign", p."tipoCurso" AS "ptipoCurso", p."horarioCurso" AS "phorarioCurso",
-            p."salon" AS "psalon", p."celular" AS "pcelular", p."plataforma" AS "pplataforma"
+            p."salon" AS "psalon", p."celular" AS "pcelular", p."plataforma" AS "pplataforma",
+            COALESCE(a."inicioCurso", cc."inicioCurso") AS "inicio"
        FROM "ACADEMICA" a
        JOIN "PEOPLE" p ON p."_id" = a."peopleId"
+       -- Si la ficha académica no trae la fecha de inicio, se toma la del curso de
+       -- campaña del alumno: sin ella el alumno nunca se activaba (caso dic-2026).
+       LEFT JOIN "CURSOS_CAMPAIGN" cc
+         ON cc."campaign" = p."campaign" AND cc."tipoCurso" = p."tipoCurso"
+        AND cc."horarioCurso" = p."horarioCurso" AND cc."salon" IS NOT DISTINCT FROM p."salon"
       WHERE a."estadoInactivo" = true
-        AND a."inicioCurso" IS NOT NULL
-        AND (a."inicioCurso"::date - INTERVAL '${DIAS_ANTES_ACTIVACION} days') <= CURRENT_DATE
+        AND COALESCE(a."inicioCurso", cc."inicioCurso") IS NOT NULL
+        AND (COALESCE(a."inicioCurso", cc."inicioCurso")::date - INTERVAL '${DIAS_ANTES_ACTIVACION} days') <= CURRENT_DATE
         AND p."aprobacion" = 'Aprobado'
         -- La aprobación deja a PEOPLE activo; quien está inactivo a propósito
         -- (admin, OnHold, contrato anulado) no se reactiva. Sin esto, como el
@@ -56,7 +62,7 @@ export async function activarElegibles(opts: { academicaIds?: string[] } = {}): 
         AND p."fechaOnHold" IS NULL
         AND NOT (p."finalContrato" IS NOT NULL AND ${CONTRACT_EXPIRED_SQL('p."finalContrato"')})
         ${filtroIds}
-      ORDER BY a."inicioCurso" ASC`,
+      ORDER BY "inicio" ASC`,
     params
   )).rows
 
@@ -64,7 +70,11 @@ export async function activarElegibles(opts: { academicaIds?: string[] } = {}): 
   for (const a of rows) {
     const nombre = `${a.primerNombre || ''} ${a.primerApellido || ''}`.trim()
     try {
-      await query(`UPDATE "ACADEMICA" SET "estadoInactivo" = false, "_updatedDate" = NOW() WHERE "_id" = $1`, [a._id])
+      // Completa también la fecha de inicio si faltaba.
+      await query(
+        `UPDATE "ACADEMICA" SET "estadoInactivo" = false, "inicioCurso" = COALESCE("inicioCurso", $2), "_updatedDate" = NOW() WHERE "_id" = $1`,
+        [a._id, a.inicio]
+      )
       // Login por IDENTIDAD (userLogin o numberid), nunca por email: los hermanos
       // comparten el email del apoderado.
       const up = await query(
