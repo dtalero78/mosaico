@@ -162,7 +162,7 @@ export async function destinosDisponibles(input: { bookingIds: string[]; tipo: T
     // Mismo alcance que ve el alumno: curso (y en talleres también campaña y salón).
     const fuera = rows.some(r => input.tipo === 'NIVELACION'
       ? motivoFueraDeAlcance({ curso: e.curso }, { curso: r.curso }) !== null
-      : motivoFueraDeAlcance({ campaign: e.campaign, curso: e.curso, salon: e.salon }, { campaign: r.campaign, curso: r.curso, salon: r.salon }) !== null)
+      : motivoFueraDeAlcance({ campaign: e.campaign, curso: e.curso, salon: e.salon, tipo: input.tipo }, { campaign: r.campaign, curso: r.curso, salon: r.salon }) !== null)
     if (fuera) continue
     const cupo = Number(e.limiteUsuarios) || 0
     const libres = cupo > 0 ? Math.max(cupo - e.vivos, 0) : null

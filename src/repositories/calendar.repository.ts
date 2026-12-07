@@ -6,6 +6,7 @@
 
 import 'server-only';
 import { enlaceClaseSql } from '@/lib/zoom-link';
+import { CURSOS_TALLERES_EXTRA } from '@/lib/alcance-evento';
 import { query, queryOne, queryMany } from '@/lib/postgres';
 import { BaseRepository } from './base.repository';
 import { buildDynamicWhere, WhereFilter } from '@/lib/query-builder';
@@ -99,8 +100,14 @@ class CalendarioRepositoryClass extends BaseRepository {
     // un evento SIN curso o SIN salón se trata igual que el comodín, porque si no
     // no lo vería nadie.
     if (filters.cursoAlumno) {
-      conditions.push(`(UPPER(c."curso") = UPPER($${idx}) OR UPPER(COALESCE(c."curso", '')) IN ('TODOS', ''))`);
-      params.push(filters.cursoAlumno);
+      // Talleres de otros cursos que también ve el del alumno (CURSOS_TALLERES_EXTRA:
+      // DANSHI-SENPAI ve los de DANSHI y SENPAI), sólo si el taller es para todos los salones.
+      const extra = CURSOS_TALLERES_EXTRA[String(filters.cursoAlumno).trim().toUpperCase()] || [];
+      conditions.push(`(UPPER(c."curso") = UPPER($${idx}) OR UPPER(COALESCE(c."curso", '')) IN ('TODOS', '')
+        OR (UPPER(COALESCE(c."tipo", '')) = 'CLUB' AND UPPER(COALESCE(c."curso", '')) = ANY($${idx + 1}::text[])
+            AND UPPER(COALESCE(c."salon", '')) IN ('TODOS', '')))`);
+      params.push(filters.cursoAlumno, extra);
+      idx++;
       idx++;
     }
     // El salón del evento puede ser una LISTA ("01, 02"): a un taller se convoca

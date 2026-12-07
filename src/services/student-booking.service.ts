@@ -359,7 +359,7 @@ export async function bookEvent(
     throw new ForbiddenError('Desde el panel sólo se pueden agendar talleres y olimpiadas.');
   }
   const fuera = motivoFueraDeAlcance(
-    { campaign: event.campaign, curso: event.curso, salon: event.salon },
+    { campaign: event.campaign, curso: event.curso, salon: event.salon, tipo: tipoEvento },
     alcance
   );
   if (fuera) {

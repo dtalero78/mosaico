@@ -34,3 +34,22 @@ test('otro curso se rechaza', () => {
 test('si al alumno le falta un dato, esa dimensión no lo restringe (igual que la lista)', () => {
   expect(eventoEnAlcance({ campaign: 'AGOSTO172026M', curso: 'KODOMO', salon: '06' }, { curso: 'KODOMO', salon: '06' })).toBe(true)
 })
+
+test('taller para VARIAS campañas: lo ve cada una de la lista y ninguna otra', () => {
+  const taller = { campaign: 'AGOSTO172026M, JUNIO082026M', curso: 'KODOMO', salon: 'Todos', tipo: 'CLUB' }
+  expect(eventoEnAlcance(taller, AGATHA)).toBe(true)
+  expect(eventoEnAlcance(taller, { ...AGATHA, campaign: 'AGOSTO172026M' })).toBe(true)
+  expect(eventoEnAlcance(taller, { ...AGATHA, campaign: 'ABRIL132026M' })).toBe(false)
+})
+
+test('DANSHI-SENPAI ve los talleres de DANSHI y de SENPAI abiertos a todos los salones', () => {
+  const al = { campaign: 'DICIEMBRE072026M', curso: 'DANSHI-SENPAI', salon: '03' }
+  expect(eventoEnAlcance({ campaign: 'Todos', curso: 'SENPAI', salon: 'Todos', tipo: 'CLUB' }, al)).toBe(true)
+  expect(eventoEnAlcance({ campaign: 'Todos', curso: 'DANSHI', salon: 'Todos', tipo: 'CLUB' }, al)).toBe(true)
+  // No otros cursos, ni un taller de SENPAI para un salón concreto, ni una olimpiada.
+  expect(eventoEnAlcance({ campaign: 'Todos', curso: 'KODOMO', salon: 'Todos', tipo: 'CLUB' }, al)).toBe(false)
+  expect(eventoEnAlcance({ campaign: 'Todos', curso: 'SENPAI', salon: '03', tipo: 'CLUB' }, al)).toBe(false)
+  expect(eventoEnAlcance({ campaign: 'Todos', curso: 'SENPAI', salon: 'Todos', tipo: 'OLIMPIADA' }, al)).toBe(false)
+  // Al revés no aplica: SENPAI no ve los talleres de DANSHI-SENPAI.
+  expect(eventoEnAlcance({ campaign: 'Todos', curso: 'DANSHI-SENPAI', salon: 'Todos', tipo: 'CLUB' }, { curso: 'SENPAI', salon: '01' })).toBe(false)
+})

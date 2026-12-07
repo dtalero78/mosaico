@@ -6,6 +6,7 @@ import { XMarkIcon } from '@heroicons/react/24/outline'
 import { MAX_CURSOS_COMPARTIDOS, claveCursoCompartido, extractClubPrefix } from '@/lib/evento-compartido'
 import { extractStepNumber } from '@/lib/motor-academico'
 import { TIPOS_TALLER } from '@/lib/tipos-sesion'
+import { campaniaIncluye } from '@/lib/alcance-evento'
 
 interface CalendarEvent {
   _id: string
@@ -663,11 +664,11 @@ export default function EventModal({
   // En Graduación sólo cuentan los cursos DEL GUÍA elegido.
   const delGuia = (r: { guia?: string | null }) => !esGraduacion || (!!scopeGuia && r.guia === scopeGuia)
   const cursosDeCampania = (campaign: string) =>
-    Array.from(new Set(cursosCampaign.filter(r => (!campaign || campaign === TODOS || r.campaign === campaign) && delGuia(r)).map(r => r.tipoCurso).filter(Boolean)))
+    Array.from(new Set(cursosCampaign.filter(r => campaniaIncluye(campaign, r.campaign) && delGuia(r)).map(r => r.tipoCurso).filter(Boolean)))
   // Prefijo de campaña de un curso (del guía): "ABRIL132026M · SENPAI"; con varias, se listan.
   const etiquetaCurso = (campaign: string, curso: string) => {
     const camps = Array.from(new Set(cursosCampaign
-      .filter(r => r.tipoCurso === curso && (!campaign || campaign === TODOS || r.campaign === campaign) && delGuia(r))
+      .filter(r => r.tipoCurso === curso && campaniaIncluye(campaign, r.campaign) && delGuia(r))
       .map(r => r.campaign).filter(Boolean))).sort()
     return camps.length ? `${camps.join(', ')} · ${curso}` : curso
   }
@@ -676,7 +677,7 @@ export default function EventModal({
     // salones de todos los cursos elegidos.
     const lista = curso === TODOS ? null : curso.split(',').map(c => c.trim()).filter(Boolean)
     return Array.from(new Set(cursosCampaign
-      .filter(r => (!campaign || campaign === TODOS || r.campaign === campaign) && delGuia(r) && (!lista || lista.includes(r.tipoCurso)))
+      .filter(r => campaniaIncluye(campaign, r.campaign) && delGuia(r) && (!lista || lista.includes(r.tipoCurso)))
       .map(r => r.salon).filter(Boolean))).sort((a, b) => String(a).localeCompare(String(b), 'es', { numeric: true })) as string[]
   }
   // ── Curso en Graduación: todos, uno o varios ──
@@ -711,6 +712,21 @@ export default function EventModal({
     // Se ordenan para que el texto guardado no dependa del orden en que se marcaron.
     next.sort((a, b) => a.localeCompare(b, 'es', { numeric: true }))
     handleInputChange('salon', next.join(', '))
+  }
+
+  // ── Campaña en Taller / Olimpiada: todas, una o varias en UN solo evento ──
+  // Igual que el salón: lista en el mismo campo ("ABRIL2026, JUNIO2026"); 'Todos'
+  // es el comodín y no se combina con campañas sueltas.
+  const campaniasElegidas = (!formData.campaign || formData.campaign === TODOS)
+    ? []
+    : formData.campaign.split(',').map(s => s.trim()).filter(Boolean)
+  const todasLasCampanias = formData.campaign === TODOS
+  const cambiarCampania = (campaign: string) =>
+    setFormData(prev => ({ ...prev, campaign, curso: '', salon: '', tituloONivel: '', nombreEvento: '' }))
+  const toggleCampania = (c: string) => {
+    const next = campaniasElegidas.includes(c) ? campaniasElegidas.filter(x => x !== c) : [...campaniasElegidas, c]
+    next.sort((a, b) => campaniasDisponibles.indexOf(a) - campaniasDisponibles.indexOf(b))
+    cambiarCampania(next.join(', '))
   }
 
   const modulosDeCurso = (curso: string) => modulosByCurso[curso] || []
@@ -1144,9 +1160,43 @@ export default function EventModal({
               {/* Campaña */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Campaña *</label>
+                {esTaller ? (
+                  <>
+                    <div className="border border-gray-300 rounded-lg p-2 max-h-36 overflow-y-auto space-y-1">
+                      <label className="flex items-center gap-2 text-sm cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={todasLasCampanias}
+                          onChange={(e) => cambiarCampania(e.target.checked ? TODOS : '')}
+                          className="rounded border-gray-300"
+                        />
+                        <span className="font-medium">Todas las campañas</span>
+                      </label>
+                      {campaniasDisponibles.map(c => (
+                        <label key={c} className={`flex items-center gap-2 text-sm ${todasLasCampanias ? 'opacity-40' : 'cursor-pointer'}`}>
+                          <input
+                            type="checkbox"
+                            disabled={todasLasCampanias}
+                            checked={campaniasElegidas.includes(c)}
+                            onChange={() => toggleCampania(c)}
+                            className="rounded border-gray-300"
+                          />
+                          <span>{c}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-xs text-gray-500 mt-1">
+                      {todasLasCampanias
+                        ? 'Lo verán los alumnos de cualquier campaña.'
+                        : campaniasElegidas.length > 0
+                          ? `Campañas: ${campaniasElegidas.join(', ')}`
+                          : 'Marca una o varias campañas, o "Todas".'}
+                    </p>
+                  </>
+                ) : (
                 <select
                   value={formData.campaign}
-                  onChange={(e) => setFormData(prev => ({ ...prev, campaign: e.target.value, curso: '', salon: '', tituloONivel: '', nombreEvento: '' }))}
+                  onChange={(e) => cambiarCampania(e.target.value)}
                   className="input w-full" required
                 >
                   <option value="">Seleccionar campaña</option>
@@ -1155,6 +1205,7 @@ export default function EventModal({
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
+                )}
               </div>
               {/* GRADUACIÓN: el guía va primero — los cursos y salones son LOS DEL GUÍA */}
               {esGraduacion && (
@@ -1220,7 +1271,7 @@ export default function EventModal({
                   <option value="">Seleccionar curso</option>
                   <option value="WELCOME">WELCOME</option>
                   <option value={TODOS}>Todos</option>
-                  {Array.from(new Set(cursosCampaign.filter(r => r.campaign === formData.campaign).map(r => r.tipoCurso).filter(Boolean))).map(c => (
+                  {Array.from(new Set(cursosCampaign.filter(r => campaniaIncluye(formData.campaign, r.campaign)).map(r => r.tipoCurso).filter(Boolean))).map(c => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>

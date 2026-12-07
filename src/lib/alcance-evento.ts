@@ -24,15 +24,47 @@ export const TIPOS_AGENDABLES_PANEL = ['CLUB', 'OLIMPIADA'] as const
 const norm = (v: unknown) => String(v ?? '').trim().toUpperCase()
 const esComodin = (v: unknown) => ['', 'TODOS'].includes(norm(v))
 
-export interface EventoAlcance { campaign?: string | null; curso?: string | null; salon?: string | null }
+export interface EventoAlcance { campaign?: string | null; curso?: string | null; salon?: string | null; tipo?: string | null }
+
+/**
+ * Cursos que, además del suyo, ven los TALLERES de otros cursos (dic-2026):
+ * DANSHI-SENPAI ve los talleres de DANSHI y de SENPAI. Sólo talleres (CLUB) y
+ * sólo los abiertos a todos los salones: el salón 03 de DANSHI-SENPAI no es el
+ * salón 03 de SENPAI. La consulta SQL de `calendar.repository` usa esta tabla.
+ */
+export const CURSOS_TALLERES_EXTRA: Record<string, string[]> = {
+  'DANSHI-SENPAI': ['DANSHI', 'SENPAI'],
+}
+
+/** ¿Un alumno del curso `cursoAlumno` ve un taller del curso `cursoEvento`? */
+export function tallerDeOtroCursoVisible(cursoEvento: unknown, cursoAlumno: unknown, salonEvento: unknown): boolean {
+  return esComodin(salonEvento) && (CURSOS_TALLERES_EXTRA[norm(cursoAlumno)] || []).includes(norm(cursoEvento))
+}
 export interface AlumnoAlcance { campaign?: string | null; curso?: string | null; salon?: string | null }
+
+/**
+ * La campaña de un evento puede ser una LISTA ("ABRIL2026, JUNIO2026": un evento
+ * para varias campañas), igual que el salón. Devuelve sus campañas normalizadas.
+ */
+export const listaCampanias = (v: unknown): string[] =>
+  String(v ?? '').split(',').map(norm).filter(Boolean)
+
+/**
+ * ¿La campaña `valor` del evento (comodín, una o varias) incluye a `campania`?
+ * Vacío / "Todos" incluye a cualquiera.
+ */
+export function campaniaIncluye(valor: unknown, campania: unknown): boolean {
+  if (esComodin(valor)) return true
+  return listaCampanias(valor).includes(norm(campania))
+}
 
 /** Motivo por el que el evento NO es del alumno, o null si sí lo es. */
 export function motivoFueraDeAlcance(ev: EventoAlcance, al: AlumnoAlcance): string | null {
-  if (norm(al.campaign) && !esComodin(ev.campaign) && norm(ev.campaign) !== norm(al.campaign)) {
+  if (norm(al.campaign) && !campaniaIncluye(ev.campaign, al.campaign)) {
     return `es de la campaña ${ev.campaign}`
   }
-  if (norm(al.curso) && !esComodin(ev.curso) && norm(ev.curso) !== norm(al.curso)) {
+  if (norm(al.curso) && !esComodin(ev.curso) && norm(ev.curso) !== norm(al.curso)
+      && !(norm(ev.tipo) === 'CLUB' && tallerDeOtroCursoVisible(ev.curso, al.curso, ev.salon))) {
     return `es del curso ${ev.curso}`
   }
   if (norm(al.salon) && !esComodin(ev.salon)) {
