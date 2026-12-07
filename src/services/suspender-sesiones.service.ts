@@ -283,6 +283,34 @@ export async function suspender(
     throw new ValidationError(
       `No se puede suspender una clase que ya empezó o ya se dictó: ${lista(yaIniciadas)}. Quítalas de la selección.`);
   }
+  // Al suspender, las lecciones de las clases POSTERIORES se recorren un lugar. Si
+  // después de la clase pasada ya se dictaron otras, éstas cambiarían de lección con
+  // su asistencia ya registrada: no se permite. Sólo la última clase pasada (o un
+  // bloque de pasadas sin clases dictadas entre medio).
+  const dictadasDespues: string[] = [];
+  for (const [cursoId, evs] of Array.from(pasadas.entries())) {
+    const primera = evs.map(e => e.fechaLocal).sort()[0];
+    const r = await query<{ cursoNombre: string; fechaLocal: string }>(
+      `SELECT cc."campaign" || ' · ' || cc."tipoCurso" || ' · Salón ' || COALESCE(cc."salon",'—') AS "cursoNombre",
+              ((c."dia" AT TIME ZONE '${TZ}')::date)::text AS "fechaLocal"
+         FROM "CALENDARIO" c JOIN "CURSOS_CAMPAIGN" cc ON cc."_id" = c."cursoCampaignId"
+        WHERE c."cursoCampaignId" = $1 AND c."dia" < NOW()
+          AND UPPER(COALESCE(c."tipo",'SESSION')) = 'SESSION'
+          AND ((c."dia" AT TIME ZONE '${TZ}')::date) > $2::date
+          AND NOT (((c."dia" AT TIME ZONE '${TZ}')::date)::text = ANY($3::text[]))
+          AND (c."sesionCerrada" = true OR EXISTS (
+                SELECT 1 FROM "ACADEMICA_BOOKINGS" b
+                 WHERE (b."eventoId" = c."_id" OR b."idEvento" = c."_id") AND ${bookingConRegistroSql('b')}))
+        ORDER BY c."dia"`, [cursoId, primera, porCurso.get(cursoId) || []]);
+    if (r.rows.length) {
+      dictadasDespues.push(`${evs[0].cursoNombre}: ${evs.map(e => e.fechaLocal).sort().join(', ')} — después ya se dictó ${r.rows.map(x => x.fechaLocal).join(', ')}`);
+    }
+  }
+  if (dictadasDespues.length) {
+    throw new ValidationError(
+      `No se puede suspender una clase pasada si después ya se dictaron otras: sus lecciones se recorrerían y su asistencia quedaría con otra lección. ` +
+      `${lista(dictadasDespues)}. Para reponer esa clase, agenda una Recuperación.`);
+  }
   if (conHistoria.length) {
     throw new ValidationError(
       `Estas clases ya tienen asistencia o registro, o están cerradas — se dictaron y no se suspenden: ${lista(conHistoria)}. ` +
