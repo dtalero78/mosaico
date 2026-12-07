@@ -7,6 +7,7 @@ import { resolverDestinoBienvenida } from '@/lib/destino-bienvenida';
 import { generarBookingsBeneficiario } from '@/services/cursos-campaign-eventos.service';
 import { activarElegibles } from '@/services/activacion-academica.service';
 import { registrarCambioAprobacion, nombreDe } from '@/lib/aprobacion-audit';
+import { esFichaDeSql, fichaDePersonaSql, ORDEN_FICHA, ordenFichaSql, ordenPersonaDeFichaSql } from '@/lib/ficha-academica';
 
 /**
  * Aprobación de personas (titular + beneficiarios). Extraído desde
@@ -140,8 +141,8 @@ export async function approveOnePerson(
   if (person.aprobacion === 'Aprobado') {
     console.log(`ℹ️ [Approve] ${person.primerNombre} ya está aprobado, saltando`);
     const existingAcademic = await queryOne(
-      `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1 LIMIT 1`,
-      [person.numeroId]
+      `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')} ORDER BY ${ORDEN_FICHA} LIMIT 1`,
+      [person.numeroId, person._id, person.contrato || '']
     );
     return {
       personId,
@@ -242,9 +243,11 @@ export async function approveOnePerson(
   let academicCreated = false;
 
   if (person.tipoUsuario === 'BENEFICIARIO') {
+    // La ficha de ESTE contrato (una por contrato): la de un contrato anterior
+    // no se reusa — tiene su propio curso y su historia.
     const existingAcademic = await queryOne(
-      `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1 LIMIT 1`,
-      [person.numeroId]
+      `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')} ORDER BY ${ORDEN_FICHA} LIMIT 1`,
+      [person.numeroId, person._id, person.contrato || '']
     );
 
     academicId = existingAcademic?._id ?? null;
@@ -480,7 +483,7 @@ async function completarClasesYaAprobados(
             b."plataforma", b."campaign", b."tipoCurso", b."horarioCurso", b."salon",
             a."_id" AS "academicaId"
        FROM "PEOPLE" b
-       JOIN LATERAL (SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = b."numeroId" LIMIT 1) a ON true
+       JOIN LATERAL (SELECT a."_id" FROM "ACADEMICA" a WHERE ${fichaDePersonaSql('a', 'b')} ORDER BY ${ordenFichaSql('a')} LIMIT 1) a ON true
       WHERE b."contrato" = $1
         AND b."tipoUsuario" = 'BENEFICIARIO'
         AND b."aprobacion" = 'Aprobado'

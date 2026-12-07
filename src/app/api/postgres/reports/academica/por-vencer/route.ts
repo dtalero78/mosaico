@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/api-permissions'
 import { query } from '@/lib/postgres'
 import { InformesPermission } from '@/types/permissions'
 import { esAprobadoSql } from '@/lib/estados';
+import { fichaDePersonaSql, ordenFichaSql } from '@/lib/ficha-academica';
 
 /**
  * GET /api/postgres/reports/academica/por-vencer
@@ -99,8 +100,8 @@ export const GET = handlerWithAuth(async (req, _ctx, session) => {
     ? `JOIN LATERAL (
          SELECT a."_id" AS "academicaId"
          FROM "ACADEMICA" a
-         WHERE a."numeroId" = p."numeroId"
-         ORDER BY a."_createdDate" DESC NULLS LAST
+         WHERE ${fichaDePersonaSql('a', 'p')}
+         ORDER BY ${ordenFichaSql('a')}
          LIMIT 1
        ) acad ON true`
     : ''

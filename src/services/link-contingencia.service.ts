@@ -1,4 +1,5 @@
 import 'server-only'
+import { ordenPersonaDeFichaSql } from '@/lib/ficha-academica'
 import { query, queryMany, queryOne } from '@/lib/postgres'
 import { ValidationError, NotFoundError, ConflictError } from '@/lib/errors'
 import { normalizeNumeroId } from '@/lib/numeroid-normalize'
@@ -67,7 +68,7 @@ export async function buscarSesionHoy(numeroIdCrudo: string): Promise<ResultadoL
        LEFT JOIN LATERAL (
          SELECT * FROM "PEOPLE" p2
           WHERE p2."numeroId" = a."numeroId"
-          ORDER BY CASE WHEN p2."tipoUsuario" = 'BENEFICIARIO' THEN 0 ELSE 1 END
+          ORDER BY ${ordenPersonaDeFichaSql('p2', 'a')}
           LIMIT 1
        ) p ON TRUE
       WHERE REGEXP_REPLACE(UPPER(a."numeroId"), '[^A-Z0-9]', '', 'g') = $1`,

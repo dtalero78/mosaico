@@ -17,6 +17,7 @@ import { MENSAJE_SIN_CUPO } from '@/lib/cursos-campaign';
 import { normalizeNumeroId } from '@/lib/numeroid-normalize';
 import { normalizeTelefonoOrNull } from '@/lib/telefono-normalize';
 import { assertPuedeInscribirBeneficiario } from '@/services/inscripcion-beneficiario.service';
+import { esFichaDeSql, fichaDePersonaSql, ORDEN_FICHA, ordenFichaSql, ordenPersonaDeFichaSql } from '@/lib/ficha-academica';
 
 /**
  * Regla numeroId MOSAICO:
@@ -320,7 +321,11 @@ export async function insertBeneficiarioTx(
   );
 
   // 2. ACADEMICA del beneficiario — INACTIVO, nace en el curso puente WELCOME.
-  const exA = await client.query(`SELECT "_id" FROM "ACADEMICA" WHERE "numeroId"=$1 LIMIT 1`, [b.numeroId]);
+  // Una ficha POR CONTRATO: si el alumno vuelve con un contrato nuevo, la ficha del
+  // anterior (con su historia) no se reusa — se crea la de este contrato.
+  const exA = await client.query(
+    `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId"=$1 AND ${esFichaDeSql('$2', '$3')} LIMIT 1`,
+    [b.numeroId, benefId, contrato]);
   if (exA.rows.length === 0) {
     const academicId = ids.academic();
     await client.query(

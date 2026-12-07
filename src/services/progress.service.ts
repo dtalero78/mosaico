@@ -24,6 +24,7 @@ import { queryMany, queryOne } from '@/lib/postgres';
 import { NotFoundError } from '@/lib/errors';
 import { EVALUACION_STEP } from './repetir-clase.service';
 import { isExitosa } from '@/lib/motor-academico';
+import { ORDEN_FICHA } from '@/lib/ficha-academica';
 
 // --- Helpers ---
 const stripAccents = (s: any) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -37,11 +38,12 @@ interface AcademicaRow {
   curso: string | null; nivel: string | null; step: string | null;
   campaign: string | null; salon: string | null;
   nivelacion: boolean | null; aprobadoNivelacion: boolean | null; detalleNivelacion: any;
+  peopleId?: string | null; usuarioId?: string | null; contrato?: string | null;
 }
 
 /** Resuelve el registro ACADEMICA desde un id (ACADEMICA._id, numeroId o PEOPLE._id). */
 async function resolveAcademica(studentId: string): Promise<{ aca: AcademicaRow | null; tipoCursoPeople: string | null; nombrePeople: string | null }> {
-  const SEL = `"_id","numeroId","primerNombre","primerApellido","curso","nivel","step","campaign","salon","nivelacion","aprobadoNivelacion","detalleNivelacion"`;
+  const SEL = `"_id","numeroId","primerNombre","primerApellido","curso","nivel","step","campaign","salon","nivelacion","aprobadoNivelacion","detalleNivelacion","peopleId","usuarioId","contrato"`;
   let aca = await queryOne<AcademicaRow>(`SELECT ${SEL} FROM "ACADEMICA" WHERE "_id"=$1 LIMIT 1`, [studentId]);
   let tipoCursoPeople: string | null = null;
   let nombrePeople: string | null = null;
@@ -57,11 +59,16 @@ async function resolveAcademica(studentId: string): Promise<{ aca: AcademicaRow 
       if (person.numeroId) {
         aca = await queryOne<AcademicaRow>(
           `SELECT ${SEL} FROM "ACADEMICA" WHERE "numeroId"=$1
-           ORDER BY CASE WHEN "tipoUsuario"='BENEFICIARIO' THEN 0 ELSE 1 END LIMIT 1`, [person.numeroId]);
+           ORDER BY ("peopleId" = $2 OR "usuarioId" = $2) DESC,
+                    CASE WHEN "tipoUsuario"='BENEFICIARIO' THEN 0 ELSE 1 END, ${ORDEN_FICHA} LIMIT 1`, [person.numeroId, person._id]);
       }
     }
   } else if (aca.numeroId) {
-    const person = await queryOne<any>(`SELECT "tipoCurso" FROM "PEOPLE" WHERE "numeroId"=$1 AND "tipoCurso" IS NOT NULL LIMIT 1`, [aca.numeroId]);
+    // La persona de ESTA ficha (el alumno puede tener otro contrato con otro curso).
+    const person = await queryOne<any>(
+      `SELECT "tipoCurso" FROM "PEOPLE" WHERE "numeroId"=$1 AND "tipoCurso" IS NOT NULL
+        ORDER BY ("_id" = $2 OR "_id" = $3) DESC, (COALESCE("contrato",'') = COALESCE($4::text,'')) DESC LIMIT 1`,
+      [aca.numeroId, aca.peopleId || '', aca.usuarioId || '', aca.contrato || '']);
     tipoCursoPeople = person?.tipoCurso || null;
   }
   return { aca, tipoCursoPeople, nombrePeople };

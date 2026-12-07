@@ -11,6 +11,7 @@ import { query, queryOne, transaction } from '@/lib/postgres';
 import { asegurarCupoSalon } from '@/services/cupo-guard.service';
 import { resolverCurso } from '@/services/curso-resolver.service';
 import { liberarCupoBeneficiario, registrarCupoAsignado } from '@/services/cupo-liberacion.service';
+import { esFichaDeSql } from '@/lib/ficha-academica';
 
 /**
  * POST /api/postgres/people/[id]/cupo   (id = PEOPLE._id del BENEFICIARIO)
@@ -75,7 +76,8 @@ export const POST = handlerWithAuth(async (request, ctx, session) => {
   // Sus fichas académicas: los agendamientos cuelgan del ACADEMICA._id, y un
   // beneficiario puede tener más de una fila si su documento está duplicado.
   const academicaIds = (await query<{ _id: string }>(
-    `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1`, [persona.numeroId]
+    `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')}`,
+    [persona.numeroId, persona._id, persona.contrato || '']
   )).rows.map(r => r._id);
   const aprobado = APROBADOS.includes(String(persona.aprobacion || '').trim().toLowerCase());
   if (liberar && aprobado && contratoRetiene) {
@@ -160,7 +162,8 @@ export const POST = handlerWithAuth(async (request, ctx, session) => {
   // ACADEMICA sigue al beneficiario (si ya tiene ficha académica).
   await query(
     `UPDATE "ACADEMICA" SET "campaign" = $1, "salon" = $2, "_updatedDate" = NOW()
-      WHERE "numeroId" = (SELECT "numeroId" FROM "PEOPLE" WHERE "_id" = $3)`,
+      WHERE "numeroId" = (SELECT "numeroId" FROM "PEOPLE" WHERE "_id" = $3)
+        AND ${esFichaDeSql('$3', '(SELECT "contrato" FROM "PEOPLE" WHERE "_id" = $3)')}`,
     [destino.campaign, destino.salon || null, id]
   ).catch(() => { /* best-effort: puede no tener ficha aún */ });
 

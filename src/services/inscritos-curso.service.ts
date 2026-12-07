@@ -2,6 +2,7 @@ import 'server-only';
 import { queryOne, queryMany } from '@/lib/postgres';
 import { NotFoundError } from '@/lib/errors';
 import { cupoOcupadoSql, estadoContratoDisplay } from '@/lib/cupo';
+import { fichaDePersonaSql } from '@/lib/ficha-academica';
 
 /**
  * Inscritos de un curso/salón de campaña ([cursoId] = CURSOS_CAMPAIGN._id).
@@ -45,7 +46,7 @@ export async function listarInscritosCurso(cursoId: string): Promise<CursoInscri
             p."salon", p."contrato", p."aprobacion", p."estadoInactivo",
             t."aprobacion"     AS "aprobTitular"
        FROM "PEOPLE" p
-       LEFT JOIN "ACADEMICA" a ON a."numeroId" = p."numeroId" AND a."tipoUsuario" = 'BENEFICIARIO'
+       LEFT JOIN "ACADEMICA" a ON ${fichaDePersonaSql('a', 'p')} AND a."tipoUsuario" = 'BENEFICIARIO'
        LEFT JOIN LATERAL (
          SELECT "aprobacion" FROM "PEOPLE" pt
           WHERE pt."contrato" = p."contrato" AND pt."tipoUsuario" = 'TITULAR' LIMIT 1

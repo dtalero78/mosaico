@@ -12,6 +12,7 @@ import { hoyEnChile } from '@/lib/cursos-campaign';
 import { fechaISO, diasEntre, sumarDiasISO, diasAExtenderOnHold } from '@/lib/onhold';
 import { isContractExpired } from '@/lib/contract-expiry';
 import { ESTADOS_LIBERAN_CUPO } from '@/lib/cupo';
+import { esFichaDeSql, fichaDePersonaSql, ordenFichaSql } from '@/lib/ficha-academica';
 
 // ── Contract Extension ──
 
@@ -74,8 +75,9 @@ export async function extendByDays(input: ExtendByDaysInput) {
   // Reactivar: ACADEMICA estadoInactivo = false (por numeroId)
   if (person.numeroId) {
     await query(
-      `UPDATE "ACADEMICA" SET "estadoInactivo" = false, "_updatedDate" = NOW() WHERE "numeroId" = $1`,
-      [person.numeroId]
+      `UPDATE "ACADEMICA" SET "estadoInactivo" = false, "_updatedDate" = NOW()
+        WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')}`,
+      [person.numeroId, person._id, person.contrato || '']
     );
   }
 
@@ -85,9 +87,12 @@ export async function extendByDays(input: ExtendByDaysInput) {
     await query(
       `UPDATE "USUARIOS_ROLES" SET "activo" = true, "_updatedDate" = NOW()
         WHERE "rol" = 'ESTUDIANTE'
-          AND ("userLogin" IN (SELECT "userLogin" FROM "ACADEMICA" WHERE "numeroId" = $1 AND "userLogin" IS NOT NULL)
-               OR UPPER(TRIM("numberid")) = UPPER(TRIM($1)))`,
-      [person.numeroId]
+          AND ("userLogin" IN (SELECT "userLogin" FROM "ACADEMICA" WHERE "numeroId" = $1 AND "userLogin" IS NOT NULL AND ${esFichaDeSql('$2', '$3')})
+               OR (UPPER(TRIM("numberid")) = UPPER(TRIM($1))
+                  -- no la cuenta de OTRO contrato del mismo alumno
+                  AND COALESCE("contrato", '') NOT IN (SELECT COALESCE("contrato", '') FROM "PEOPLE"
+                        WHERE "numeroId" = $1 AND "_id" <> $2 AND COALESCE("contrato", '') NOT IN ('', $3))))`,
+      [person.numeroId, person._id, person.contrato || '']
     );
   }
 
@@ -335,8 +340,9 @@ export async function deactivateOnHold(
   if (person.numeroId) {
     try {
       await query(
-        `UPDATE "ACADEMICA" SET "estadoInactivo" = false, "_updatedDate" = NOW() WHERE "numeroId" = $1`,
-        [person.numeroId]
+        `UPDATE "ACADEMICA" SET "estadoInactivo" = false, "_updatedDate" = NOW()
+          WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')}`,
+        [person.numeroId, person._id, person.contrato || '']
       );
     } catch (err) {
       console.warn('⚠️ No se pudo reactivar ACADEMICA al salir de OnHold:', person.numeroId, err);
@@ -350,9 +356,12 @@ export async function deactivateOnHold(
       const r = await query(
         `UPDATE "USUARIOS_ROLES" SET "activo" = true, "_updatedDate" = NOW()
           WHERE "rol" = 'ESTUDIANTE'
-            AND ("userLogin" IN (SELECT "userLogin" FROM "ACADEMICA" WHERE "numeroId" = $1 AND "userLogin" IS NOT NULL)
-                 OR UPPER(TRIM("numberid")) = UPPER(TRIM($1)))`,
-        [person.numeroId]
+            AND ("userLogin" IN (SELECT "userLogin" FROM "ACADEMICA" WHERE "numeroId" = $1 AND "userLogin" IS NOT NULL AND ${esFichaDeSql('$2', '$3')})
+                 OR (UPPER(TRIM("numberid")) = UPPER(TRIM($1))
+                  -- no la cuenta de OTRO contrato del mismo alumno
+                  AND COALESCE("contrato", '') NOT IN (SELECT COALESCE("contrato", '') FROM "PEOPLE"
+                        WHERE "numeroId" = $1 AND "_id" <> $2 AND COALESCE("contrato", '') NOT IN ('', $3))))`,
+        [person.numeroId, person._id, person.contrato || '']
       );
       loginReactivado = (r.rowCount ?? 0) > 0;
     } catch (err) {
@@ -395,8 +404,8 @@ export async function listarReactivadosSinSalon() {
             p."onHoldHistory" -> -1 ->> 'modoReactivacion' AS "modoReactivacion"
        FROM "PEOPLE" p
        JOIN LATERAL (
-         SELECT ac."_id" FROM "ACADEMICA" ac WHERE ac."numeroId" = p."numeroId"
-          ORDER BY (ac."peopleId" = p."_id") DESC NULLS LAST LIMIT 1
+         SELECT ac."_id" FROM "ACADEMICA" ac WHERE ${fichaDePersonaSql('ac', 'p')}
+          ORDER BY (ac."peopleId" = p."_id") DESC NULLS LAST, ${ordenFichaSql('ac')} LIMIT 1
        ) a ON TRUE
       WHERE p."tipoUsuario" IN ('BENEFICIARIO', 'BENEFICIARIA')
         AND p."fechaOnHold" IS NULL

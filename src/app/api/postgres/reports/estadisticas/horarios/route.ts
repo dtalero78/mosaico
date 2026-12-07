@@ -1,4 +1,5 @@
 import 'server-only'
+import { fichaDePersonaSql } from '@/lib/ficha-academica'
 import { handler, successResponse } from '@/lib/api-helpers'
 import { queryMany } from '@/lib/postgres'
 
@@ -88,7 +89,7 @@ export const GET = handler(async (req) => {
         COUNT(*)::int AS total
       FROM "ACADEMICA_BOOKINGS" b
       LEFT JOIN "ACADEMICA" a ON a."_id" = COALESCE(b."idEstudiante", b."studentId")
-      LEFT JOIN "PEOPLE" p ON p."numeroId" = a."numeroId"
+      LEFT JOIN "PEOPLE" p ON ${fichaDePersonaSql('a', 'p')}
                            AND p."tipoUsuario" IN ('BENEFICIARIO', 'BENEFICIARIA')
       WHERE b."fechaAgendamiento" IS NOT NULL
         AND b."fechaAgendamiento" >= $1::date

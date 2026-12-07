@@ -4,6 +4,7 @@ import { lunesDeSemanaChile } from '@/lib/reporte-academico-ventana';
 import { resolveStudentFromSession } from '@/services/panel-estudiante.service';
 import { getReporteAcademico, puedeEnviarseAlApoderado, type EstadoCierre } from '@/services/reporte-academico.service';
 import { buildReporteIndividualHtml } from '@/lib/reporte-academico-pdf';
+import { ordenPersonaDeFichaSql } from '@/lib/ficha-academica';
 
 /**
  * Reporte académico DEL PROPIO ESTUDIANTE (panel del estudiante › Reportes).
@@ -55,7 +56,7 @@ export async function getReporteDelEstudiante(session: any, semanaPedida?: strin
               WHERE t."contrato" = p."contrato" AND t."tipoUsuario" = 'TITULAR' LIMIT 1) AS "clavePdf"
        FROM "ACADEMICA" a
        JOIN "PEOPLE" p ON p."numeroId" = a."numeroId" AND p."tipoUsuario" IN ('BENEFICIARIO','BENEFICIARIA')
-      WHERE a."_id" = $1 LIMIT 1`,
+      WHERE a."_id" = $1 ORDER BY ${ordenPersonaDeFichaSql('p', 'a')} LIMIT 1`,
     [academicaId]
   );
   if (!curso?.tipoCurso || !curso.salon || !curso.campaign || curso.tipoCurso.toUpperCase() === 'IMPULSA') {

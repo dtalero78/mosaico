@@ -9,6 +9,7 @@ import { query, queryOne, queryMany, parseJsonbFields } from '@/lib/postgres';
 import { BaseRepository } from './base.repository';
 import { NotFoundError } from '@/lib/errors';
 import { buildDynamicUpdate } from '@/lib/query-builder';
+import { fichaDePersonaSql } from '@/lib/ficha-academica';
 
 const JSONB_FIELDS = ['onHoldHistory', 'extensionHistory'];
 
@@ -131,7 +132,7 @@ class PeopleRepositoryClass extends BaseRepository {
     return queryMany(
       `SELECT p.*
        FROM "PEOPLE" p
-       LEFT JOIN "ACADEMICA" a ON p."numeroId" = a."numeroId"
+       LEFT JOIN "ACADEMICA" a ON ${fichaDePersonaSql('a', 'p')}
        WHERE ${conditions.join(' AND ')}
        ORDER BY p."primerApellido", p."primerNombre"`,
       params
@@ -417,7 +418,8 @@ class PeopleRepositoryClass extends BaseRepository {
 
   async findBeneficiarioByNumeroId(numeroId: string) {
     return this.rawQueryOne(
-      `SELECT * FROM "PEOPLE" WHERE "numeroId" = $1 AND "tipoUsuario" = 'BENEFICIARIO' LIMIT 1`,
+      `SELECT * FROM "PEOPLE" WHERE "numeroId" = $1 AND "tipoUsuario" = 'BENEFICIARIO'
+        ORDER BY "estadoInactivo" IS TRUE, "_createdDate" DESC LIMIT 1`,
       [numeroId]
     );
   }

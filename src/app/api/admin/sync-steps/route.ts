@@ -9,6 +9,7 @@
 import { handlerWithAuth, successResponse } from '@/lib/api-helpers';
 import { ForbiddenError } from '@/lib/errors';
 import { query } from '@/lib/postgres';
+import { fichaDePersonaSql } from '@/lib/ficha-academica';
 
 export const POST = handlerWithAuth(async (req, _ctx, session) => {
   const userRole = (session.user as any)?.role;
@@ -25,7 +26,7 @@ export const POST = handlerWithAuth(async (req, _ctx, session) => {
          "stepParalelo" = COALESCE(a."stepParalelo", p."stepParalelo"),
          "_updatedDate" = NOW()
      FROM "ACADEMICA" a
-     WHERE p."numeroId" = a."numeroId"
+     WHERE ${fichaDePersonaSql('a', 'p')}
        AND p."tipoUsuario" = 'BENEFICIARIO'
        AND a."nivel" IS NOT NULL
        AND (
@@ -60,7 +61,7 @@ export const GET = handlerWithAuth(async (req, _ctx, session) => {
             p."nivel" AS "peopleNivel", p."step" AS "peopleStep",
             a."nivel" AS "academicaNivel", a."step" AS "academicaStep"
      FROM "PEOPLE" p
-     JOIN "ACADEMICA" a ON p."numeroId" = a."numeroId"
+     JOIN "ACADEMICA" a ON ${fichaDePersonaSql('a', 'p')}
      WHERE p."tipoUsuario" = 'BENEFICIARIO'
        AND a."nivel" IS NOT NULL
        AND (

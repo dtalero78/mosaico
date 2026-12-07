@@ -1,4 +1,5 @@
 import 'server-only'
+import { ordenPersonaDeFichaSql } from '@/lib/ficha-academica'
 import { handlerWithAuth, successResponse } from '@/lib/api-helpers'
 import { queryMany, queryOne } from '@/lib/postgres'
 import { NotFoundError, ValidationError } from '@/lib/errors'
@@ -32,7 +33,7 @@ export const GET = handlerWithAuth(async (req, _ctx, session) => {
      LEFT JOIN LATERAL (
        SELECT p2."inicioContrato", p2."finalContrato", p2."contrato"
        FROM "PEOPLE" p2 WHERE p2."numeroId" = a."numeroId"
-       ORDER BY CASE WHEN p2."tipoUsuario"='BENEFICIARIO' THEN 0 ELSE 1 END LIMIT 1
+       ORDER BY ${ordenPersonaDeFichaSql('p2', 'a')} LIMIT 1
      ) p ON true
      WHERE a."numeroId" = $1 LIMIT 1`,
     [numeroId]

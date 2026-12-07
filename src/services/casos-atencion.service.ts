@@ -41,6 +41,7 @@ import {
   MAX_INTENTOS_POR_CANAL, CANAL_CONTACTO_LABEL,
 } from '@/lib/casos-atencion-estados';
 import type { EstadoCaso, OrigenCaso } from '@/lib/casos-atencion-estados';
+import { ordenPersonaDeFichaSql } from '@/lib/ficha-academica';
 
 export type TemaCaso = 'ASISTENCIA' | 'CONDUCTA' | 'DESEMPENO' | 'SALUD' | 'PAGO' | 'OTRO' | 'CAMBIO_CURSO';
 export type CanalContacto = 'LLAMADA' | 'WHATSAPP' | 'EMAIL';
@@ -194,7 +195,8 @@ export async function crearReporte(input: CrearReporteInput): Promise<CrearRepor
               (SELECT p2."contrato" FROM "PEOPLE" p2
                 WHERE p2."numeroId" = a."numeroId"
                   AND p2."tipoUsuario" IN ('BENEFICIARIO','BENEFICIARIA')
-                  AND COALESCE(p2."contrato",'') <> '' LIMIT 1)
+                  AND COALESCE(p2."contrato",'') <> ''
+                ORDER BY ${ordenPersonaDeFichaSql('p2', 'a')} LIMIT 1)
             ) AS "contrato"
        FROM "ACADEMICA" a WHERE a."_id" = $1`,
     [academicaId]

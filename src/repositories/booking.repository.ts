@@ -10,6 +10,7 @@ import { cupoOcupadoSql } from '@/lib/cupo';
 import { query, queryOne, queryMany } from '@/lib/postgres';
 import { BaseRepository } from './base.repository';
 import { buildDynamicUpdate } from '@/lib/query-builder';
+import { fichaDePersonaSql, ordenPersonaDeFichaSql } from '@/lib/ficha-academica';
 
 /**
  * ¿Este agendamiento es de una sesión WELCOME?
@@ -123,7 +124,7 @@ class BookingRepositoryClass extends BaseRepository {
          LEFT JOIN LATERAL (
            SELECT p2.* FROM "PEOPLE" p2
             WHERE p2."numeroId" = a."numeroId"
-            ORDER BY CASE WHEN p2."tipoUsuario" IN ('BENEFICIARIO','BENEFICIARIA') THEN 0 ELSE 1 END
+            ORDER BY ${ordenPersonaDeFichaSql('p2', 'a')}
             LIMIT 1
          ) p ON TRUE
          JOIN LATERAL (
@@ -233,7 +234,7 @@ class BookingRepositoryClass extends BaseRepository {
                          AND cn."noContinua" IS TRUE) AS "noContinua"
        FROM "ACADEMICA_BOOKINGS" b
        LEFT JOIN "ACADEMICA" a ON b."idEstudiante" = a."_id"
-       LEFT JOIN "PEOPLE" p ON a."numeroId" = p."numeroId"
+       LEFT JOIN "PEOPLE" p ON ${fichaDePersonaSql('a', 'p')}
        LEFT JOIN "CALENDARIO" ev ON ev."_id" = $1
        LEFT JOIN LATERAL (
          SELECT c2."dia",
@@ -568,7 +569,7 @@ class BookingRepositoryClass extends BaseRepository {
        FROM "ACADEMICA_BOOKINGS" ab
        LEFT JOIN "CALENDARIO" c ON (c."_id" = ab."eventoId" OR c."_id" = ab."idEvento")
        LEFT JOIN "ACADEMICA" a ON (ab."studentId" = a."_id" OR ab."idEstudiante" = a."_id")
-       LEFT JOIN "PEOPLE" p ON a."numeroId" = p."numeroId"
+       LEFT JOIN "PEOPLE" p ON ${fichaDePersonaSql('a', 'p')}
          AND (p."tipoUsuario" = 'BENEFICIARIO' OR p."tipoUsuario" = 'BENEFICIARIA')
        WHERE ${conditions.join(' AND ')}
        ORDER BY COALESCE(c."dia", ab."fechaEvento") ASC, ab."primerApellido" ASC, ab."primerNombre" ASC`,
@@ -630,7 +631,7 @@ class BookingRepositoryClass extends BaseRepository {
        LEFT JOIN "CALENDARIO" c ON (c."_id" = ab."eventoId" OR c."_id" = ab."idEvento")
        LEFT JOIN "GUIAS" g ON g."_id" = c."advisor"
        LEFT JOIN "ACADEMICA" a ON (ab."studentId" = a."_id" OR ab."idEstudiante" = a."_id")
-       LEFT JOIN "PEOPLE" p ON a."numeroId" = p."numeroId"
+       LEFT JOIN "PEOPLE" p ON ${fichaDePersonaSql('a', 'p')}
          AND (p."tipoUsuario" = 'BENEFICIARIO' OR p."tipoUsuario" = 'BENEFICIARIA')
        LEFT JOIN LATERAL (
          SELECT COALESCE(c2."dia", b2."fechaEvento") AS "fechaEvento"
@@ -683,7 +684,7 @@ class BookingRepositoryClass extends BaseRepository {
            SELECT * FROM "PEOPLE" pp
             WHERE pp."numeroId" = a."numeroId"
               AND pp."tipoUsuario" IN ('BENEFICIARIO', 'BENEFICIARIA')
-            ORDER BY pp."_updatedDate" DESC NULLS LAST
+            ORDER BY ${ordenPersonaDeFichaSql('pp', 'a')}, pp."_updatedDate" DESC NULLS LAST
             LIMIT 1
          ) p ON TRUE
          LEFT JOIN LATERAL (
@@ -778,7 +779,7 @@ class BookingRepositoryClass extends BaseRepository {
        FROM "CALENDARIO" c
        INNER JOIN "ACADEMICA_BOOKINGS" ab ON (c."_id" = ab."eventoId" OR c."_id" = ab."idEvento")
        LEFT JOIN "ACADEMICA" a ON (ab."studentId" = a."_id" OR ab."idEstudiante" = a."_id")
-       LEFT JOIN "PEOPLE" p ON a."numeroId" = p."numeroId" AND p."tipoUsuario" = 'BENEFICIARIO'
+       LEFT JOIN "PEOPLE" p ON ${fichaDePersonaSql('a', 'p')} AND p."tipoUsuario" = 'BENEFICIARIO'
        LEFT JOIN "GUIAS" adv ON c."advisor" = adv."_id"
        WHERE ${conditions.join(' AND ')}
        ORDER BY c."dia" DESC, ab."primerApellido" ASC, ab."primerNombre" ASC`,

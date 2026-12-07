@@ -7,6 +7,7 @@ import { lockSalon } from '@/services/cupo-guard.service';
 import { resolverCurso } from '@/services/curso-resolver.service';
 import { normalizarSalon } from '@/lib/curso-salon';
 import { entradaCupoHistory, type CursoDelAlumno } from '@/services/cupo-liberacion.service';
+import { esFichaDeSql } from '@/lib/ficha-academica';
 
 /**
  * Confirmación del CUPO al marcar un contrato como "listo" (Gestión Contrato).
@@ -266,8 +267,9 @@ export async function marcarListoConCupo(opts: {
         // ACADEMICA guarda la campaña y el salón por su cuenta (best-effort:
         // un beneficiario recién creado puede no tener aún su registro).
         await client.query(
-          `UPDATE "ACADEMICA" SET "campaign"=$2, "salon"=$3, "_updatedDate"=NOW() WHERE "numeroId"=$1`,
-          [b.numeroId, d.campaign, salon]
+          `UPDATE "ACADEMICA" SET "campaign"=$2, "salon"=$3, "_updatedDate"=NOW()
+            WHERE "numeroId"=$1 AND ${esFichaDeSql('$4', '$5')}`,
+          [b.numeroId, d.campaign, salon, b._id, b.contrato || '']
         ).catch(() => {});
         // Si el alumno YA tenía clases (contrato aprobado antes de re-marcar
         // listo), las del salón viejo se sueltan aquí. Hoy no ocurre —a esta

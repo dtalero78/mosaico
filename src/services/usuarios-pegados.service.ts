@@ -27,6 +27,7 @@ import { PeopleRepository } from '@/repositories/people.repository';
 import { changeStep } from '@/services/student.service';
 import { ValidationError } from '@/lib/errors';
 import { extractStepNumber as extractStepNum, isExitosa, aproboElJump, getClassType } from '@/lib/motor-academico';
+import { ordenPersonaDeFichaSql } from '@/lib/ficha-academica';
 
 const NIVELES_ORDEN = [
   { code: 'BN1', steps: [1, 2, 3, 4, 5] },
@@ -193,7 +194,7 @@ export async function findPegados(opts?: { force?: boolean }): Promise<PegadosRe
        SELECT p2."contrato"
        FROM "PEOPLE" p2
        WHERE p2."numeroId" = a."numeroId"
-       ORDER BY CASE WHEN p2."tipoUsuario" = 'BENEFICIARIO' THEN 0 ELSE 1 END
+       ORDER BY ${ordenPersonaDeFichaSql('p2', 'a')}
        LIMIT 1
      ) p ON true
      WHERE a."nivel" = ANY($1::text[])

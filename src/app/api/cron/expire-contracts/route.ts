@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { esFichaDeSql } from '@/lib/ficha-academica'
 import { query } from '@/lib/postgres'
 import { CONTRACT_EXPIRED_SQL } from '@/lib/contract-expiry'
 import { recordCronRun } from '@/lib/cron-runs'
@@ -69,8 +70,8 @@ export async function GET(request: NextRequest) {
           if (student.numeroId) {
             await query(
               `UPDATE "ACADEMICA" SET "estadoInactivo" = true, "_updatedDate" = NOW()
-               WHERE "numeroId" = $1`,
-              [student.numeroId]
+               WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')}`,
+              [student.numeroId, student._id, student.contrato || '']
             ).catch(() => {})
           }
 

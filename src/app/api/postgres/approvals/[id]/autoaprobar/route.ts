@@ -8,6 +8,7 @@ import { autoApproveConsent, registrarAuditoriaAutoaprobacion } from '@/services
 import { generateAndArchiveContractPdf, ConsentBlock } from '@/services/contract-archive.service';
 import { approveContract } from '@/services/approval.service';
 import { promoteFromWelcome } from '@/services/student.service';
+import { fichaDePersonaSql } from '@/lib/ficha-academica';
 
 /**
  * POST /api/postgres/approvals/[id]/autoaprobar   ([id] = titular PEOPLE._id)
@@ -84,7 +85,7 @@ export const POST = handlerWithAuth(async (request, { params }, session) => {
     const enWelcome = await queryMany(
       `SELECT a."_id"
          FROM "ACADEMICA" a
-         JOIN "PEOPLE" p ON p."numeroId" = a."numeroId" AND p."tipoUsuario" = 'BENEFICIARIO'
+         JOIN "PEOPLE" p ON ${fichaDePersonaSql('a', 'p')} AND p."tipoUsuario" = 'BENEFICIARIO'
         WHERE p."contrato" = $1 AND a."curso" = 'WELCOME'`,
       [titular.contrato]
     );

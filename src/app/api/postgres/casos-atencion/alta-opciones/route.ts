@@ -5,6 +5,7 @@ import { query } from '@/lib/postgres';
 import { cupoOcupadoSql } from '@/lib/cupo';
 import { ServicioPermission, AcademicoPermission } from '@/types/permissions';
 import { esRolGuia, guiaDeSesion } from '@/services/guia-sesion.service';
+import { fichaDePersonaSql } from '@/lib/ficha-academica';
 
 /**
  * Opciones en cascada para adicionar un Caso de Atención desde Servicio:
@@ -109,7 +110,7 @@ export const GET = handlerWithAuth(async (request, _ctx, session) => {
                  p."primerApellido", p."segundoApellido"), '\\s+', ' ', 'g')) AS nombre
        FROM "PEOPLE" p
        -- Sin registro académico no hay caso que crear: el caso cuelga de ACADEMICA.
-       JOIN "ACADEMICA" a ON a."numeroId" = p."numeroId" AND a."tipoUsuario" = 'BENEFICIARIO'
+       JOIN "ACADEMICA" a ON ${fichaDePersonaSql('a', 'p')} AND a."tipoUsuario" = 'BENEFICIARIO'
        -- El guía se comprueba contra el curso, no se confía en el que llegó.
        WHERE EXISTS (SELECT 1 FROM "CURSOS_CAMPAIGN" cc
                       WHERE cc."guia" = $1 AND cc."activa" = true

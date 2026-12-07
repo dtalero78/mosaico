@@ -17,6 +17,7 @@
 import 'server-only';
 import { queryMany, query } from '@/lib/postgres';
 import { NotFoundError, ValidationError } from '@/lib/errors';
+import { esFichaDeSql } from '@/lib/ficha-academica';
 
 export interface PersonToBlock {
   _id: string;
@@ -282,8 +283,8 @@ export async function executeBloqueo(personIds: string[]): Promise<BloqueoExecut
       if (p.numeroId && !sigueActivaEnOtroLado) {
         await query(
           `UPDATE "ACADEMICA" SET "estadoInactivo" = true, "_updatedDate" = NOW()
-           WHERE "numeroId" = $1`,
-          [p.numeroId]
+           WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')}`,
+          [p.numeroId, p._id, p.contrato || '']
         ).catch(() => {});
       }
 

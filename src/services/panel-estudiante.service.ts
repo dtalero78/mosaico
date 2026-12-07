@@ -26,6 +26,7 @@ import { inicioProximaSemanaUTC } from '@/lib/semana';
 import { hoyEnChile } from '@/lib/cursos-campaign';
 import { fechaISO } from '@/lib/onhold';
 import { deactivateOnHold } from '@/services/contract.service';
+import { esFichaDeSql } from '@/lib/ficha-academica';
 
 // One-time migration: ensure fechaInicioESS column exists in ACADEMICA and PEOPLE
 let essMigrationDone = false;
@@ -94,7 +95,14 @@ export async function resolveStudentFromSession(session: Session) {
 
   if (academica) {
     // Found academic record — find the matching PEOPLE (BENEFICIARIO) via numeroId
-    if (academica.numeroId) {
+    // La persona de ESTA ficha (peopleId): con una ficha por contrato, el alumno
+    // puede tener otra fila en PEOPLE de un contrato anterior.
+    const pid = (academica as any).peopleId || (academica as any).usuarioId;
+    if (pid) {
+      const p = await PeopleRepository.findById(pid);
+      if (p && (p as any).numeroId === academica.numeroId) person = p;
+    }
+    if (!person && academica.numeroId) {
       person = await PeopleRepository.findBeneficiarioByNumeroId(academica.numeroId);
       if (!person) {
         // Fallback: any PEOPLE with that numeroId
@@ -254,8 +262,9 @@ export async function resolveStudentFromSession(session: Session) {
     if ((base as any).numeroId) {
       try {
         await query(
-          `UPDATE "ACADEMICA" SET "estadoInactivo" = true, "_updatedDate" = NOW() WHERE "numeroId" = $1`,
-          [(base as any).numeroId]
+          `UPDATE "ACADEMICA" SET "estadoInactivo" = true, "_updatedDate" = NOW()
+            WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')}`,
+          [(base as any).numeroId, (base as any)._id, (base as any).contrato || '']
         );
       } catch (err) {
         console.warn('⚠️ Could not sync ACADEMICA on contract expiration:', err);
@@ -306,7 +315,9 @@ export async function resolveStudentFromSession(session: Session) {
            WHERE "numeroId" IN (
              SELECT "numeroId" FROM "PEOPLE"
              WHERE "contrato" = $1 AND "tipoUsuario" = 'BENEFICIARIO' AND "numeroId" IS NOT NULL
-           )`,
+           )
+             -- Sólo las fichas de ESTE contrato: la de otro contrato del alumno sigue su curso.
+             AND COALESCE("contrato", '') IN ('', $1)`,
           [contrato]
         );
       } catch (err) {

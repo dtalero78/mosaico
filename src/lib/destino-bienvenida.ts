@@ -1,6 +1,7 @@
 import 'server-only';
 import { query } from '@/lib/postgres';
 import { usaApoderadoAsync } from '@/services/tipos-curso.service';
+import { ordenPersonaDeFichaSql } from '@/lib/ficha-academica';
 
 /**
  * A qué número va el mensaje de bienvenida de un beneficiario.
@@ -40,7 +41,7 @@ export async function resolverDestinoBienvenida(
            JOIN LATERAL (
              SELECT "tipoCurso", "apoderadoTelefono" FROM "PEOPLE" p2
              WHERE p2."numeroId" = a."numeroId"
-             ORDER BY CASE WHEN p2."tipoUsuario"='BENEFICIARIO' THEN 0 ELSE 1 END
+             ORDER BY ${ordenPersonaDeFichaSql('p2', 'a')}
              LIMIT 1
            ) p ON true
           WHERE a."_id" = $1 LIMIT 1`,

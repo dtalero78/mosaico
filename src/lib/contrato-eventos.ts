@@ -1,6 +1,7 @@
 import 'server-only';
 import { query, queryOne } from '@/lib/postgres';
 import { generateId } from '@/lib/id-generator';
+import { fichaDePersonaSql, ordenPersonaDeFichaSql } from '@/lib/ficha-academica';
 
 /**
  * Bitácora de movimientos del contrato (tabla CONTRATO_EVENTOS, solo INSERT; la crea
@@ -70,9 +71,9 @@ export async function personaDeFichaAcademica(id: string): Promise<string | null
        UNION ALL
        SELECT * FROM (
          SELECT p."_id" FROM "ACADEMICA" a
-           JOIN "PEOPLE" p ON p."_id" = a."usuarioId" OR (p."numeroId" = a."numeroId" AND p."tipoUsuario" = 'BENEFICIARIO')
+           JOIN "PEOPLE" p ON p."_id" = a."usuarioId" OR (${fichaDePersonaSql('a', 'p')} AND p."tipoUsuario" = 'BENEFICIARIO')
           WHERE a."_id" = $1
-          ORDER BY (p."_id" = a."usuarioId") DESC, p."_createdDate" DESC
+          ORDER BY ${ordenPersonaDeFichaSql('p', 'a')}, p."_createdDate" DESC
           LIMIT 1) x
        LIMIT 1`, [id]);
     return r?._id ?? null;

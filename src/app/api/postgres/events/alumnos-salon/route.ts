@@ -22,6 +22,7 @@ import { AcademicoPermission } from '@/types/permissions';
 import { ValidationError } from '@/lib/errors';
 import { queryMany } from '@/lib/postgres';
 import { cupoOcupadoSql } from '@/lib/cupo';
+import { fichaDePersonaSql } from '@/lib/ficha-academica';
 
 export const GET = handlerWithAuth(async (request, _ctx, session) => {
   await requirePermission(session, AcademicoPermission.NUEVO_EVENTO);
@@ -44,7 +45,7 @@ export const GET = handlerWithAuth(async (request, _ctx, session) => {
     `SELECT a."_id" AS "academicaId", p."numeroId", p."salon",
             p."primerNombre", p."segundoNombre", p."primerApellido", p."segundoApellido"
        FROM "PEOPLE" p
-       JOIN "ACADEMICA" a ON a."numeroId" = p."numeroId" AND a."tipoUsuario" = 'BENEFICIARIO'
+       JOIN "ACADEMICA" a ON ${fichaDePersonaSql('a', 'p')} AND a."tipoUsuario" = 'BENEFICIARIO'
       WHERE p."tipoUsuario" = 'BENEFICIARIO'
         AND p."campaign" = $1 AND p."tipoCurso" = $2 AND p."salon" = $3
         AND ${cupoOcupadoSql('p')}

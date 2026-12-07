@@ -2,6 +2,7 @@ import 'server-only';
 import { handlerWithAuth, successResponse } from '@/lib/api-helpers';
 import { query, queryOne } from '@/lib/postgres';
 import { ValidationError, NotFoundError } from '@/lib/errors';
+import { ORDEN_FICHA } from '@/lib/ficha-academica';
 
 /**
  * POST /api/postgres/panel-estudiante/update-profile
@@ -76,7 +77,7 @@ export const POST = handlerWithAuth(async (request, _ctx, session) => {
   }
   if (!academica && numberid) {
     academica = await queryOne<{ _id: string; numeroId: string | null }>(
-      `SELECT "_id","numeroId" FROM "ACADEMICA" WHERE "numeroId" = $1 LIMIT 1`, [numberid]
+      `SELECT "_id","numeroId" FROM "ACADEMICA" WHERE "numeroId" = $1 ORDER BY ${ORDEN_FICHA} LIMIT 1`, [numberid]
     );
   }
   const numeroId = academica?.numeroId ?? numberid ?? null;

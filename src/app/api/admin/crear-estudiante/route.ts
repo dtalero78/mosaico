@@ -10,6 +10,7 @@ import { generateUserLogin } from '@/lib/user-login';
 import { generarClave } from '@/lib/password-gen';
 import { welcomeModuloForCurso } from '@/lib/welcome-modulo';
 import { randomUUID } from 'crypto';
+import { esFichaDeSql } from '@/lib/ficha-academica';
 
 /**
  * Crear Estudiante — login para un beneficiario YA VINCULADO A UN CONTRATO que
@@ -66,7 +67,9 @@ export const GET = handlerWithAuth(async (request, _ctx, session) => {
   }
 
   const login = await findLogin(persona.numeroId, persona.userLogin || null);
-  const aca = await queryOne<{ _id: string }>(`SELECT "_id" FROM "ACADEMICA" WHERE "numeroId"=$1 LIMIT 1`, [persona.numeroId]);
+  const aca = await queryOne<{ _id: string }>(
+    `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId"=$1 AND ${esFichaDeSql('$2', '$3')} LIMIT 1`,
+    [persona.numeroId, persona._id, persona.contrato || '']);
 
   return successResponse({
     found: true,
@@ -147,7 +150,9 @@ export const POST = handlerWithAuth(async (request, _ctx, session) => {
 
     // 2) ACADEMICA — puente WELCOME (si no existe).
     let academicId: string;
-    const exA = await client.query(`SELECT "_id" FROM "ACADEMICA" WHERE "numeroId"=$1 LIMIT 1`, [persona.numeroId]);
+    const exA = await client.query(
+      `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId"=$1 AND ${esFichaDeSql('$2', '$3')} LIMIT 1`,
+      [persona.numeroId, persona._id, persona.contrato || '']);
     if (exA.rows.length > 0) {
       academicId = exA.rows[0]._id;
     } else {

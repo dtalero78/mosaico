@@ -12,6 +12,7 @@ import { ids } from '@/lib/id-generator';
 import { eventEndDate } from '@/lib/event-duration';
 import { registrarSolicitudPorAgendamientoDirecto } from '@/services/nivelacion.service';
 import { esEventoWelcome, puedeAgendarOtroWelcome, mensajeTopeWelcome } from '@/lib/welcome-intentos';
+import { fichaDePersonaSql } from '@/lib/ficha-academica';
 
 interface EnrollInput {
   eventId: string;
@@ -113,7 +114,7 @@ export async function enrollStudents(input: EnrollInput) {
             p."estadoInactivo" as "peopleEstadoInactivo",
             a."estadoInactivo"::boolean as "academicaEstadoInactivo"
      FROM "PEOPLE" p
-     LEFT JOIN "ACADEMICA" a ON a."numeroId" = p."numeroId"
+     LEFT JOIN "ACADEMICA" a ON ${fichaDePersonaSql('a', 'p')}
      WHERE p."_id" = ANY($1::text[])`,
     [input.studentIds]
   );
@@ -141,7 +142,7 @@ export async function enrollStudents(input: EnrollInput) {
                 p."estadoInactivo" as "peopleEstadoInactivo",
                 a."estadoInactivo"::boolean as "academicaEstadoInactivo"
          FROM "ACADEMICA" a
-         LEFT JOIN "PEOPLE" p ON a."numeroId" = p."numeroId"
+         LEFT JOIN "PEOPLE" p ON ${fichaDePersonaSql('a', 'p')}
          WHERE a."_id" = ANY($1::text[])
          ORDER BY a."_id",
                   CASE WHEN p."tipoUsuario" IN ('BENEFICIARIO','BENEFICIARIA') THEN 0 ELSE 1 END,

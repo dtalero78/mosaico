@@ -18,6 +18,7 @@ import { ValidationError, NotFoundError } from '@/lib/errors';
 import { CalendarioRepository } from '@/repositories/calendar.repository';
 import { enrollStudents, unenrollGraduacion } from '@/services/enrollment.service';
 import { updateEvent } from '@/services/calendar.service';
+import { fichaDePersonaSql } from '@/lib/ficha-academica';
 
 const COMODIN = /^todos?$|^todas?$/i;
 
@@ -56,7 +57,7 @@ export async function resolverAlcance(a: AlcanceGraduacion) {
              AND p."estadoInactivo" IS NOT TRUE
              AND ${cupoOcupadoSql('p')}
        LEFT JOIN "ACADEMICA" a
-              ON a."numeroId" = p."numeroId" AND a."tipoUsuario" = 'BENEFICIARIO'
+              ON ${fichaDePersonaSql('a', 'p')} AND a."tipoUsuario" = 'BENEFICIARIO'
       WHERE ($1::text IS NULL OR cc."campaign" = $1)
         AND cc."guia" = $2
         AND cc."activa" = true
@@ -87,7 +88,7 @@ export async function resolverAlcance(a: AlcanceGraduacion) {
             e->>'campaign' = cc."campaign" AND e->>'tipoCurso' = cc."tipoCurso"
         AND e->>'horarioCurso' = cc."horarioCurso" AND e->>'salon' IS NOT DISTINCT FROM cc."salon"
         AND e->>'motivo' ILIKE 'Curso cerrado en Ajuste Cursos%'
-       JOIN "ACADEMICA" a ON a."numeroId" = p."numeroId" AND a."tipoUsuario" = 'BENEFICIARIO'
+       JOIN "ACADEMICA" a ON ${fichaDePersonaSql('a', 'p')} AND a."tipoUsuario" = 'BENEFICIARIO'
       WHERE ($1::text IS NULL OR cc."campaign" = $1) AND cc."guia" = $2 AND cc."activa" = true
         AND ($3::text[] IS NULL OR cc."tipoCurso" = ANY($3::text[]))
         AND ($4::text[] IS NULL OR cc."salon" = ANY($4::text[]))`,

@@ -11,6 +11,7 @@ import { esRolGuia, guiaIdDeSesion } from '@/services/guia-sesion.service';
 import { refReporte } from '@/lib/autorizacion-gestion';
 import { autorizacionDe, type AutorizacionInfo } from '@/services/autorizacion-gestion.service';
 import { METRICAS_MANUALES, sanitizeCriterios } from '@/lib/criterios-guia';
+import { fichaDePersonaSql, ordenFichaSql } from '@/lib/ficha-academica';
 
 // ¿La sesión es del rol GUIA? Los demás roles no tienen ni ventana ni semana
 // fija. La definición vive en `guia-sesion.service`; se re-exporta para no tocar
@@ -305,8 +306,8 @@ export async function getReporteAcademico(filtros: ReporteFiltros, session: any)
     FROM "PEOPLE" p
     LEFT JOIN LATERAL (
       SELECT a."_id" AS "academicaId", a."nivel", a."step"
-      FROM "ACADEMICA" a WHERE a."numeroId" = p."numeroId"
-      ORDER BY (a."tipoUsuario" = 'BENEFICIARIO') DESC LIMIT 1
+      FROM "ACADEMICA" a WHERE ${fichaDePersonaSql('a', 'p')}
+      ORDER BY (a."tipoUsuario" = 'BENEFICIARIO') DESC, ${ordenFichaSql('a')} LIMIT 1
     ) acad ON true
     LEFT JOIN LATERAL (
       SELECT COUNT(*) FILTER (WHERE COALESCE(b."cancelo",false)=false) AS "sesSemana",

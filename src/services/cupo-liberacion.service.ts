@@ -1,6 +1,7 @@
 import 'server-only';
 import { query } from '@/lib/postgres';
 import type { TipoSalidaCupo } from '@/lib/tipo-salida-cupo';
+import { esFichaDeSql } from '@/lib/ficha-academica';
 
 /**
  * Soltar el asiento de un beneficiario en su salón — UNA sola definición.
@@ -115,7 +116,8 @@ export async function liberarCupoBeneficiario(
   // Sus fichas académicas: los agendamientos cuelgan del ACADEMICA._id, y un
   // beneficiario puede tener más de una fila si su documento está duplicado.
   const academicaIds = (await query<{ _id: string }>(
-    `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1`, [persona.numeroId]
+    `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')}`,
+    [persona.numeroId, persona._id, persona.contrato || '']
   )).rows.map(r => r._id);
 
   let clasesSoltadas = 0;
@@ -152,8 +154,8 @@ export async function liberarCupoBeneficiario(
   // ACADEMICA sigue al beneficiario (si ya tiene ficha).
   await query(
     `UPDATE "ACADEMICA" SET "campaign" = NULL, "salon" = NULL, "_updatedDate" = NOW()
-      WHERE "numeroId" = $1`,
-    [persona.numeroId]
+      WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')}`,
+    [persona.numeroId, persona._id, persona.contrato || '']
   ).catch(() => { /* best-effort: puede no tener ficha aún */ });
 
   return { cursoBorrado, clasesSoltadas };

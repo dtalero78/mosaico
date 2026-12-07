@@ -8,6 +8,7 @@ import { registrarEventoContrato, diffCampos } from '@/lib/contrato-eventos';
 import { vigenciaValida, mensajeVigenciaInvalida } from '@/lib/vigencia-modulo';
 import { registrarCambioAprobacion, nombreDe } from '@/lib/aprobacion-audit';
 import { exigeComentarioEstado, comentarioValido, mensajeComentarioEstado } from '@/lib/comentario-aprobacion';
+import { fichaDePersonaSql, esFichaDeSql, ORDEN_FICHA } from '@/lib/ficha-academica';
 
 /**
  * GET /api/postgres/people/[id]
@@ -134,8 +135,8 @@ export const GET = handler(async (
       // Check if each beneficiary exists in ACADEMICA
       for (const ben of beneficiaries) {
         const academicCheck = await queryOne(
-          `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1 LIMIT 1`,
-          [ben.numeroId]
+          `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')} ORDER BY ${ORDEN_FICHA} LIMIT 1`,
+          [ben.numeroId, ben._id, ben.contrato || parsedPerson.contrato || '']
         );
 
         const nombreCompleto = [
@@ -346,7 +347,7 @@ export const PATCH = handlerWithAuth(async (
         const benefRow = await queryOne<{ count: string }>(
           `SELECT COUNT(*)::text AS count
            FROM "ACADEMICA" a
-           JOIN "PEOPLE" p ON p."numeroId" = a."numeroId" AND p."tipoUsuario" = 'BENEFICIARIO'
+           JOIN "PEOPLE" p ON ${fichaDePersonaSql('a', 'p')} AND p."tipoUsuario" = 'BENEFICIARIO'
            WHERE p."contrato" = $1`,
           [currentPerson.contrato]
         );
@@ -539,7 +540,7 @@ export const DELETE = handlerWithAuth(async (
   const personId = params.id;
 
   const person = await queryOne(
-    `SELECT "_id", "numeroId", "tipoUsuario" FROM "PEOPLE" WHERE "_id" = $1`,
+    `SELECT "_id", "numeroId", "tipoUsuario", "contrato" FROM "PEOPLE" WHERE "_id" = $1`,
     [personId]
   );
 
@@ -554,12 +555,16 @@ export const DELETE = handlerWithAuth(async (
     `DELETE FROM "ACADEMICA_BOOKINGS" b
      USING "ACADEMICA" a
      WHERE (a."_id" = b."studentId" OR a."_id" = b."idEstudiante")
-       AND a."numeroId" = $1`,
-    [person.numeroId]
+       AND a."numeroId" = $1
+       -- Sólo la ficha de ESTE contrato (una por contrato).
+       AND (a."peopleId" = $2 OR a."usuarioId" = $2 OR COALESCE(a."contrato", '') IN ('', $3))`,
+    [person.numeroId, person._id, person.contrato || '']
   );
 
   // Delete from ACADEMICA if exists
-  await query(`DELETE FROM "ACADEMICA" WHERE "numeroId" = $1`, [person.numeroId]);
+  // Sólo la ficha de ESTE contrato: la de otro contrato del alumno es su historia.
+  await query(`DELETE FROM "ACADEMICA" WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')}`,
+    [person.numeroId, person._id, person.contrato || '']);
 
   // Delete from PEOPLE
   await query(`DELETE FROM "PEOPLE" WHERE "_id" = $1`, [personId]);

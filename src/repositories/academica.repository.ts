@@ -8,6 +8,7 @@ import 'server-only';
 import { queryOne, queryMany, parseJsonbFields } from '@/lib/postgres';
 import { BaseRepository } from './base.repository';
 import { NotFoundError } from '@/lib/errors';
+import { ordenPersonaDeFichaSql, ORDEN_FICHA } from '@/lib/ficha-academica';
 
 // jsonb de ACADEMICA. La antigua "extensionHistory" de ACADEMICA (columna muerta,
 // heredada de Wix) se repurposó a "detalleNivelacion". OJO: NO confundir con
@@ -48,7 +49,7 @@ class AcademicaRepositoryClass extends BaseRepository {
    */
   async findByNumeroId(numeroId: string) {
     const row = await queryOne(
-      `SELECT * FROM "ACADEMICA" WHERE "numeroId" = $1`,
+      `SELECT * FROM "ACADEMICA" WHERE "numeroId" = $1 ORDER BY ${ORDEN_FICHA} LIMIT 1`,
       [numeroId]
     );
     return this.parse(row);
@@ -130,7 +131,7 @@ class AcademicaRepositoryClass extends BaseRepository {
        LEFT JOIN LATERAL (
          SELECT * FROM "PEOPLE" p2
          WHERE p2."numeroId" = a."numeroId"
-         ORDER BY CASE WHEN p2."tipoUsuario" = 'BENEFICIARIO' THEN 0 ELSE 1 END
+         ORDER BY ${ordenPersonaDeFichaSql('p2', 'a')}
          LIMIT 1
        ) p ON true
        LEFT JOIN LATERAL (
@@ -158,7 +159,7 @@ class AcademicaRepositoryClass extends BaseRepository {
        INNER JOIN LATERAL (
          SELECT * FROM "PEOPLE" p2
          WHERE p2."numeroId" = a."numeroId"
-         ORDER BY CASE WHEN p2."tipoUsuario" = 'BENEFICIARIO' THEN 0 ELSE 1 END
+         ORDER BY ${ordenPersonaDeFichaSql('p2', 'a')}
          LIMIT 1
        ) p ON true
        WHERE (LOWER(p."primerNombre") LIKE LOWER($1)
@@ -192,7 +193,7 @@ class AcademicaRepositoryClass extends BaseRepository {
    * Update nivel/step.
    * When assigning ESS (nivel='ESS'), also stores fechaInicioESS = NOW() for auto-promotion tracking.
    */
-  async updateStep(numeroId: string, nivel: string, step: string, isParallel: boolean) {
+  async updateStep(numeroId: string, nivel: string, step: string, isParallel: boolean, academicaId?: string | null) {
     const [col1, col2] = isParallel
       ? ['"nivelParalelo"', '"stepParalelo"']
       : ['"nivel"', '"step"'];
@@ -202,9 +203,10 @@ class AcademicaRepositoryClass extends BaseRepository {
     return queryOne(
       `UPDATE "ACADEMICA"
        SET ${col1} = $1, ${col2} = $2${essClause}, "_updatedDate" = NOW()
-       WHERE "numeroId" = $3
+       -- Con la ficha conocida, sólo ESA: el alumno puede tener otra de un contrato anterior.
+       WHERE ${academicaId ? '"_id" = $3' : '"numeroId" = $3'}
        RETURNING *`,
-      [nivel, step, numeroId]
+      [nivel, step, academicaId || numeroId]
     );
   }
 

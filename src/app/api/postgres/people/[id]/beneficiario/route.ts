@@ -12,6 +12,7 @@ import {
   incrementarCupoCurso,
   type BeneficiarioInput,
 } from '@/services/contract-creation.service';
+import { esFichaDeSql } from '@/lib/ficha-academica';
 
 /**
  * POST /api/postgres/people/[id]/beneficiario
@@ -127,7 +128,8 @@ export const POST = handlerWithAuth(async (request, { params }, session) => {
   // ACADEMICA creada por insertBeneficiarioTx — la devolvemos para que la tarjeta
   // no aparezca como "SIN REGISTRO ACADÉMICO" hasta recargar la página.
   const academica = await queryOne<any>(
-    `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1 LIMIT 1`, [b.numeroId]
+    `SELECT "_id" FROM "ACADEMICA" WHERE "numeroId" = $1 AND ${esFichaDeSql('$2', '$3')} LIMIT 1`,
+    [b.numeroId, (person as any)?._id || '', titular.contrato || '']
   );
 
   await registrarEventoContrato({

@@ -23,6 +23,7 @@ import { MantenimientoPermission } from '@/types/permissions';
 import { ValidationError } from '@/lib/errors';
 import { query } from '@/lib/postgres';
 import { normalizeNumeroId } from '@/lib/numeroid-normalize';
+import { fichaDePersonaSql, ordenFichaSql } from '@/lib/ficha-academica';
 
 const MAX = 300;
 // numeroId normalizado en SQL (quita . - _ y espacios, UPPER)
@@ -34,8 +35,8 @@ const SELECT_COLS = `
   p."_id" AS "peopleId", p."primerNombre" AS "nombre", p."primerApellido",
   p."apoderado", p."apoderadoTelefono", p."campaign", p."tipoCurso", p."salon",
   p."plataforma", p."contrato", p."nivel", p."step", p."estadoInactivo", p."numeroId",
-  (SELECT a."_id" FROM "ACADEMICA" a WHERE a."numeroId" = p."numeroId"
-    ORDER BY CASE WHEN a."tipoUsuario" = 'BENEFICIARIO' THEN 0 ELSE 1 END LIMIT 1) AS "academicaId"`;
+  (SELECT a."_id" FROM "ACADEMICA" a WHERE ${fichaDePersonaSql('a', 'p')}
+    ORDER BY ${ordenFichaSql('a')} LIMIT 1) AS "academicaId"`;
 
 function mapRow(r: any, numeroIdOriginal: string) {
   const tel = String(r?.apoderadoTelefono || '').replace(/\D/g, '');

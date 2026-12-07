@@ -41,7 +41,7 @@ export async function activarElegibles(opts: { academicaIds?: string[] } = {}): 
   const rows = (await query<any>(
     `SELECT a."_id", a."numeroId", a."userLogin", a."primerNombre", a."primerApellido",
             p."campaign" AS "pcampaign", p."tipoCurso" AS "ptipoCurso", p."horarioCurso" AS "phorarioCurso",
-            p."salon" AS "psalon", p."celular" AS "pcelular", p."plataforma" AS "pplataforma",
+            p."salon" AS "psalon", p."celular" AS "pcelular", p."plataforma" AS "pplataforma", p."contrato" AS "pcontrato",
             COALESCE(a."inicioCurso", cc."inicioCurso") AS "inicio"
        FROM "ACADEMICA" a
        JOIN "PEOPLE" p ON p."_id" = a."peopleId"
@@ -81,9 +81,13 @@ export async function activarElegibles(opts: { academicaIds?: string[] } = {}): 
         `UPDATE "USUARIOS_ROLES"
             SET "activo" = true, "_updatedDate" = NOW()
           WHERE ($2 <> '' AND "userLogin" = $2)
-             OR REPLACE(REPLACE(REPLACE("numberid",'.',''),'-',''),' ','')
-                = REPLACE(REPLACE(REPLACE($1,'.',''),'-',''),' ','')`,
-        [a.numeroId, a.userLogin || '']
+             OR (REPLACE(REPLACE(REPLACE("numberid",'.',''),'-',''),' ','')
+                   = REPLACE(REPLACE(REPLACE($1,'.',''),'-',''),' ','')
+                 -- Por documento, pero NUNCA la cuenta de otro contrato del mismo
+                 -- alumno (una ficha por contrato).
+                 AND COALESCE("contrato", '') NOT IN (SELECT COALESCE("contrato", '') FROM "PEOPLE"
+                       WHERE "numeroId" = $1 AND COALESCE("contrato", '') NOT IN ('', $3)))`,
+        [a.numeroId, a.userLogin || '', a.pcontrato || '']
       )
       // Red de seguridad: agendamientos que falten (idempotente).
       let bookingsCreados = 0

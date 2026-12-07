@@ -8,6 +8,7 @@ import { marcarListoConCupo } from '@/services/gestion-cupo.service';
 import { approveContract, motivoNoAprobable } from '@/services/approval.service';
 import { promoteFromWelcome } from '@/services/student.service';
 import { regenerarContratoEnDrive } from '@/services/contract-archive.service';
+import { fichaDePersonaSql, ordenFichaSql } from '@/lib/ficha-academica';
 
 /**
  * Pestaña «Migración» del Centro de Aprobaciones.
@@ -100,7 +101,7 @@ export async function listarMigracion() {
                 a."curso" AS "cursoAcademica"
            FROM "PEOPLE" b
            LEFT JOIN LATERAL (
-             SELECT "curso" FROM "ACADEMICA" WHERE "numeroId" = b."numeroId" LIMIT 1
+             SELECT a."curso" FROM "ACADEMICA" a WHERE ${fichaDePersonaSql('a', 'b')} ORDER BY ${ordenFichaSql('a')} LIMIT 1
            ) a ON true
           WHERE b."tipoUsuario" = 'BENEFICIARIO' AND b."contrato" = ANY($1::text[])
           ORDER BY b."_createdDate" ASC`,

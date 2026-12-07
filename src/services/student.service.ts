@@ -15,6 +15,7 @@ import { finSemanaSiguienteUTC } from '@/lib/semana';
 import { liberarCupoBeneficiario, type TipoSalidaCupo } from '@/services/cupo-liberacion.service';
 import { isContractExpired } from '@/lib/contract-expiry';
 import { extractStepNumber as extractStepNum, isJumpStep, isExitosa, aproboElJump, getClassType, esTrainingClub } from '@/lib/motor-academico';
+import { esFichaDeSql } from '@/lib/ficha-academica';
 
 // Ensure ACADEMICA.fechaPromocionEspecial column exists (idempotent, once per server start).
 // Written when student is promoted from F3 Step 45 to MASTER/IELS/B2FIRST/TOEFL;
@@ -469,8 +470,9 @@ export async function toggleStatus(id: string, active: boolean, opts: ToggleStat
   if (person.numeroId) {
     try {
       await query(
-        `UPDATE "ACADEMICA" SET "estadoInactivo" = $1, "_updatedDate" = NOW() WHERE "numeroId" = $2`,
-        [wantInactive, person.numeroId]
+        `UPDATE "ACADEMICA" SET "estadoInactivo" = $1, "_updatedDate" = NOW()
+          WHERE "numeroId" = $2 AND ${esFichaDeSql('$3', '$4')}`,
+        [wantInactive, person.numeroId, person._id, person.contrato || '']
       );
     } catch (err) {
       console.warn('⚠️ Could not sync ACADEMICA.estadoInactivo for', person.numeroId, err);
@@ -795,7 +797,7 @@ export async function changeStep(
 
   // Update ACADEMICA
   if (numeroId) {
-    await AcademicaRepository.updateStep(numeroId, nivel, newStep, isParallel);
+    await AcademicaRepository.updateStep(numeroId, nivel, newStep, isParallel, academic?._id || null);
   }
 
   // Update PEOPLE
