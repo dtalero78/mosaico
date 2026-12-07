@@ -1,14 +1,14 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { origenLabel } from '@/lib/casos-atencion-estados'
+import { origenLabel, estadoLabel, AREA_LABEL } from '@/lib/casos-atencion-estados'
 
 /**
  * "Reportar a <alumno>" — el punto donde NACE un reporte (R1).
  *
- * Si el alumno ya tiene casos abiertos, el backend rechaza el envío sin destino
- * y devuelve la lista; entonces este modal pregunta si el reporte suma al caso
- * abierto o abre uno nuevo (R2). Sin casos abiertos se envía derecho.
+ * Cada reporte abre su caso. Si el alumno ya tiene un caso sin cerrar del MISMO
+ * tipo, no se puede enviar: se muestra ese caso y su estado, y no se ofrece ni
+ * sumarlo ni abrir otro (R2, dic-2026). El backend lo valida igual.
  *
  * Sirve a DOS entradas con el mismo componente, para que no puedan divergir:
  *
@@ -40,6 +40,8 @@ interface CasoAbierto {
   diasAbierto: number
   reportes: number
   ultimaGestion: string | null
+  estado: string
+  area: string | null
 }
 
 interface GuiaOpcion { _id: string; nombreCompleto?: string | null }
@@ -69,7 +71,8 @@ export default function ReportarCasoModal({
   const [texto, setTexto] = useState('')
   const [tema, setTema] = useState('ASISTENCIA')
   const [abiertos, setAbiertos] = useState<CasoAbierto[]>([])
-  const [destino, setDestino] = useState<string>('')   // casoId | 'nuevo'
+  /** Caso del mismo tipo que bloquea el reporte: abre el aviso. */
+  const [bloqueo, setBloqueo] = useState<CasoAbierto | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -138,7 +141,7 @@ export default function ReportarCasoModal({
   // sólo al chocar contra el rechazo del backend. Al cambiar de alumno se
   // reinician: los casos abiertos del anterior no son los de éste.
   useEffect(() => {
-    setAbiertos([]); setDestino('')
+    setAbiertos([]); setBloqueo(null)
     if (!academicaId) return
     let vivo = true
     fetch(`/api/postgres/casos-atencion/reportes?academicaId=${encodeURIComponent(academicaId)}`, { cache: 'no-store' })
@@ -146,8 +149,6 @@ export default function ReportarCasoModal({
       .then(j => {
         if (!vivo || !j?.success) return
         setAbiertos(j.casosAbiertos || [])
-        // Sumar al caso abierto es lo habitual: suele ser la misma situación.
-        if (j.casosAbiertos?.length) setDestino(j.casosAbiertos[0]._id)
       })
       .catch(() => { /* el backend vuelve a validar al enviar */ })
     return () => { vivo = false }
@@ -157,6 +158,7 @@ export default function ReportarCasoModal({
     if (conCascada && !guiaId) { setErr('Elige el guía.'); return }
     if (!academicaId) { setErr('Elige al usuario.'); return }
     if (!texto.trim()) { setErr('Escribe el comentario.'); return }
+    if (casoMismoTipo) { setBloqueo(casoMismoTipo); return }
     setBusy(true); setErr(null)
     try {
       const res = await fetch('/api/postgres/casos-atencion/reportes', {
@@ -165,17 +167,13 @@ export default function ReportarCasoModal({
           academicaId, texto, tema, eventoId: eventoId ?? null, bookingId: bookingId ?? null,
           guiaId: guiaId || undefined,
           origen: origen || undefined,
-          destino: abiertos.length ? (destino || 'nuevo') : null,
         }),
       })
       const j = await res.json()
       if (!j?.success) {
-        // Si el alumno abrió un caso mientras el modal estaba abierto, el
-        // backend lo devuelve y se pregunta en vez de fallar.
-        if (j?.detail?.tipo === 'caso_abierto') {
-          setAbiertos(j.detail.casosAbiertos || [])
-          setDestino(j.detail.casosAbiertos?.[0]?._id || 'nuevo')
-          setErr('El alumno tiene un caso abierto: indica dónde va este reporte.')
+        // Si mientras tanto se abrió un caso del mismo tipo, el backend lo devuelve.
+        if (j?.detail?.tipo === 'caso_mismo_tema' && j.detail.caso) {
+          setBloqueo(j.detail.caso)
           return
         }
         setErr(j?.error || 'No se pudo enviar el reporte.')
@@ -188,7 +186,10 @@ export default function ReportarCasoModal({
     } finally { setBusy(false) }
   }
 
-  const caso = abiertos[0]
+  const casoMismoTipo = abiertos.find(c => c.tema === tema) || null
+  const temaLabel = (t: string) => TEMAS.find(x => x.id === t)?.label || (t === 'CAMBIO_CURSO' ? 'Cambio de curso' : t)
+  const estadoCaso = (c: CasoAbierto) =>
+    `${estadoLabel(c.estado).split(' — ')[0]}${c.area ? ` · ${(AREA_LABEL as any)[c.area] || c.area}` : ''}`
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
@@ -280,47 +281,15 @@ export default function ReportarCasoModal({
           className={`${conCascada ? 'mt-1' : 'mt-4'} w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-primary-500`}
         />
 
-        {/* Aviso + decisión de destino (R2) */}
-        {caso && (
-          <>
-            <div className="mt-4 rounded-lg bg-amber-50 border border-amber-200 p-4">
-              <p className="font-medium text-amber-800">Ya hay un caso abierto</p>
-              <p className="text-sm text-amber-700 mt-1">
-                {caso.codigo} · {(TEMAS.find(t => t.id === caso.tema)?.label || caso.tema).toLowerCase()} ·
-                {' '}abierto hace {caso.diasAbierto} día(s), {caso.reportes} reporte(s).
-                {caso.ultimaGestion && <> Última gestión: {caso.ultimaGestion}.</>}
-              </p>
-            </div>
-
-            <p className="mt-4 text-sm text-gray-600">¿Dónde va este reporte?</p>
-            <div className="mt-2 space-y-2">
-              {abiertos.map(c => (
-                <label key={c._id}
-                  className={`flex gap-3 p-3 rounded-lg border cursor-pointer ${destino === c._id
-                    ? 'border-primary-500 ring-1 ring-primary-500 bg-primary-50/40'
-                    : 'border-gray-200 hover:bg-gray-50'}`}>
-                  <input type="radio" name="destino" checked={destino === c._id}
-                    onChange={() => setDestino(c._id)} className="mt-0.5" />
-                  <span>
-                    <span className="block text-sm font-medium text-gray-900">
-                      Sumar al caso abierto{abiertos.length > 1 && ` ${c.codigo}`}
-                    </span>
-                    <span className="block text-xs text-gray-500">Es la misma situación que ya se está gestionando</span>
-                  </span>
-                </label>
-              ))}
-              <label className={`flex gap-3 p-3 rounded-lg border cursor-pointer ${destino === 'nuevo'
-                ? 'border-primary-500 ring-1 ring-primary-500 bg-primary-50/40'
-                : 'border-gray-200 hover:bg-gray-50'}`}>
-                <input type="radio" name="destino" checked={destino === 'nuevo'}
-                  onChange={() => setDestino('nuevo')} className="mt-0.5" />
-                <span>
-                  <span className="block text-sm font-medium text-gray-900">Abrir un caso nuevo</span>
-                  <span className="block text-xs text-gray-500">Es otro tema, sin relación con el anterior</span>
-                </span>
-              </label>
-            </div>
-          </>
+        {/* Aviso (R2): con un caso sin cerrar del mismo tipo no se puede enviar. */}
+        {casoMismoTipo && (
+          <div className="mt-4 rounded-lg bg-red-50 border border-red-200 p-4">
+            <p className="font-medium text-red-800">Ya tiene un caso de {temaLabel(casoMismoTipo.tema).toLowerCase()} abierto</p>
+            <p className="text-sm text-red-700 mt-1">
+              {casoMismoTipo.codigo} · {estadoCaso(casoMismoTipo)} · abierto hace {casoMismoTipo.diasAbierto} día(s).
+              {' '}No se puede abrir otro caso de este tipo ni sumar el reporte.
+            </p>
+          </div>
         )}
 
         {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
@@ -355,6 +324,34 @@ export default function ReportarCasoModal({
           El reporte no se puede editar ni borrar una vez enviado: las correcciones se hacen con otro reporte.
         </p>
       </div>
+
+      {bloqueo && (
+        <div className="fixed inset-0 z-[60] bg-black/50 flex items-center justify-center p-4" onClick={() => setBloqueo(null)}>
+          <div className="w-full max-w-md bg-white rounded-xl shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="p-5 flex gap-3">
+              <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 grid place-items-center text-xl">⚠️</div>
+              <div>
+                <h3 className="text-base font-semibold text-gray-900">
+                  {alumno || 'El alumno'} ya tiene un caso de {temaLabel(bloqueo.tema).toLowerCase()} abierto
+                </h3>
+                <dl className="mt-2 text-sm text-gray-700 space-y-0.5">
+                  <div><span className="text-gray-500">Caso:</span> <strong>{bloqueo.codigo}</strong></div>
+                  <div><span className="text-gray-500">Estado:</span> <strong>{estadoCaso(bloqueo)}</strong></div>
+                  <div><span className="text-gray-500">Abierto hace:</span> {bloqueo.diasAbierto} día(s) · {bloqueo.reportes} reporte(s)</div>
+                  {bloqueo.ultimaGestion && <div><span className="text-gray-500">Última gestión:</span> {bloqueo.ultimaGestion}</div>}
+                </dl>
+                <p className="mt-2 text-sm text-gray-600">
+                  No se puede abrir otro caso de este tipo ni sumar el reporte mientras ese caso siga abierto.
+                </p>
+              </div>
+            </div>
+            <div className="px-5 py-3 border-t flex justify-end">
+              <button type="button" onClick={() => setBloqueo(null)}
+                className="px-4 py-2 text-sm bg-gray-800 text-white rounded-lg hover:bg-gray-900">Entendido</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

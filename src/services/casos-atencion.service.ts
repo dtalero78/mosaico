@@ -13,8 +13,10 @@ import { ValidationError, NotFoundError, ConflictError } from '@/lib/errors';
  *
  * Reglas que este servicio hace cumplir:
  *  R1/R4  el reporte sólo se crea aquí y es inmutable — no hay update ni delete
- *  R2     si el alumno ya tiene un caso abierto, el guía DEBE elegir destino
- *  R3     un alumno puede tener varios casos abiertos, uno por tema
+ *  R2     (dic-2026) un caso NO se suma ni se duplica: si el alumno ya tiene un
+ *         caso sin cerrar del MISMO tipo, el reporte se rechaza y se informa
+ *         ese caso y su estado. Antes se preguntaba si sumar o abrir otro.
+ *  R3     un alumno puede tener varios casos abiertos, uno por tipo
  *  R5     cambiar de estado es la acción de cierre, y exige acuerdo + fecha
  *  R6     todo cambio de estado queda en el historial
  *  R7     el reporte nace sin leer
@@ -34,7 +36,7 @@ export {
 import {
   ESTADO_ABIERTO, ESTADOS_CIERRE, ESTADOS, ESTADO_LABEL,
   ESTADOS_ACADEMICOS, ESTADOS_FINANCIEROS,
-  cierraElCaso, TRASLADA_A_AREA,
+  cierraElCaso, TRASLADA_A_AREA, ESTADOS_QUE_CIERRAN, estadoLabel,
   ORIGEN_DOCENTE, ORIGEN_LABEL, esOrigenAdmin, conclusionConNoContinua,
   MAX_INTENTOS_POR_CANAL, CANAL_CONTACTO_LABEL,
 } from '@/lib/casos-atencion-estados';
@@ -63,6 +65,9 @@ export interface CasoAbiertoResumen {
   reportes: number;
   /** Última gestión registrada, para el aviso del panel del guía. */
   ultimaGestion: string | null;
+  /** Estado y área del caso, para el aviso de caso ya abierto. */
+  estado: string;
+  area: string | null;
 }
 
 // El guía de la sesión se resuelve en `guia-sesion.service` (por EMAIL, nunca por
@@ -110,7 +115,7 @@ async function generarCodigo(client: any, contrato: string | null): Promise<stri
 /** Casos abiertos del alumno, con lo que el panel del guía necesita mostrar. */
 export async function casosAbiertosDeAlumno(academicaId: string): Promise<CasoAbiertoResumen[]> {
   const { rows } = await query<any>(
-    `SELECT c."_id", c."codigo", c."tema", c."abiertoEn",
+    `SELECT c."_id", c."codigo", c."tema"::text AS tema, c."abiertoEn", c."estado"::text AS estado, c."area",
             GREATEST(0, DATE_PART('day', NOW() - c."abiertoEn"))::int AS "diasAbierto",
             (SELECT COUNT(*)::int FROM "CASOS_REPORTES" r WHERE r."casoId" = c."_id") AS reportes,
             -- Última gestión = el contacto más reciente con el apoderado.
@@ -118,9 +123,11 @@ export async function casosAbiertosDeAlumno(academicaId: string): Promise<CasoAb
                FROM "CASOS_CONTACTOS" ct WHERE ct."casoId" = c."_id"
               ORDER BY ct."_createdDate" DESC LIMIT 1) AS "ultimaGestion"
        FROM "CASOS_ATENCION" c
-      WHERE c."academicaId" = $1 AND c."estado" = '${ESTADO_ABIERTO}'
+      -- "Abierto" = sin cerrar: también los ya asignados a un área (y "En
+      -- proceso de cierre"), que siguen en gestión aunque no estén EN_GESTION.
+      WHERE c."academicaId" = $1 AND NOT (c."estado"::text = ANY($2::text[]))
       ORDER BY c."abiertoEn" DESC`,
-    [academicaId]
+    [academicaId, ESTADOS_QUE_CIERRAN]
   );
   return rows;
 }
@@ -144,11 +151,7 @@ export interface CrearReporteInput {
    */
   registradoPor?: string | null;
   registradoPorEmail?: string | null;
-  /**
-   * A dónde va el reporte cuando el alumno YA tiene casos abiertos:
-   * el `_id` de un caso abierto, o `'nuevo'` para abrir otro.
-   * Sin casos abiertos se ignora — el reporte abre uno y no se pregunta (R2).
-   */
+  /** Obsoleto (dic-2026): ya no se suma a un caso existente. Se ignora. */
   destino?: string | null;
   /**
    * Quién levanta el reporte: DOCENTE (el guía desde su sesión, por defecto) o
@@ -167,10 +170,9 @@ export interface CrearReporteResult {
 }
 
 /**
- * Crea un reporte (R1). Si el alumno tiene casos abiertos y no se indicó
- * destino, NO escribe nada y lanza `ConflictError` con los casos abiertos en
- * `detail` para que el panel del guía pregunte (R2) — mismo patrón que la
- * colisión de guía.
+ * Crea un reporte (R1), que abre su propio caso. Si el alumno ya tiene un caso
+ * sin cerrar del MISMO tipo, NO escribe nada y lanza `ConflictError` con
+ * `detail.tipo = 'caso_mismo_tema'` y ese caso, para que el panel lo muestre (R2).
  */
 export async function crearReporte(input: CrearReporteInput): Promise<CrearReporteResult> {
   const academicaId = String(input.academicaId || '').trim();
@@ -199,36 +201,23 @@ export async function crearReporte(input: CrearReporteInput): Promise<CrearRepor
   );
   if (!alumno) throw new NotFoundError('Registro académico', academicaId);
 
+  // R2: con un caso sin cerrar del MISMO tipo no se suma ni se abre otro. No se
+  // escribe nada y el panel muestra ese caso y su estado. Otro tipo abre su caso.
   const abiertos = await casosAbiertosDeAlumno(academicaId);
-  const destino = String(input.destino || '').trim();
-
-  // R2: con casos abiertos hay que elegir; sin ellos se abre uno sin preguntar.
-  if (abiertos.length > 0 && !destino) {
+  const mismoTema = abiertos.find(c => c.tema === tema);
+  if (mismoTema) {
     throw new ConflictError(
-      'El alumno ya tiene un caso abierto: indica si el reporte suma a ese caso o abre uno nuevo.',
-      { tipo: 'caso_abierto', academicaId, casosAbiertos: abiertos }
+      `El alumno ya tiene un caso de ${TEMA_LABEL[tema].toLowerCase()} abierto (${mismoTema.codigo}, ${estadoLabel(mismoTema.estado).split(' — ')[0]}). No se puede abrir otro ni sumar el reporte.`,
+      { tipo: 'caso_mismo_tema', academicaId, caso: mismoTema }
     );
   }
 
-  const sumarA = destino && destino !== 'nuevo'
-    ? abiertos.find(c => c._id === destino)
-    : null;
-  if (destino && destino !== 'nuevo' && !sumarA) {
-    throw new ValidationError('El caso indicado no existe o ya no está abierto.');
-  }
-
   return transaction(async (client) => {
-    let casoId: string;
-    let codigo: string;
-    const abrioCaso = !sumarA;
-
-    if (sumarA) {
-      casoId = sumarA._id;
-      codigo = sumarA.codigo;
-      await client.query(`UPDATE "CASOS_ATENCION" SET "_updatedDate" = NOW() WHERE "_id" = $1`, [casoId]);
-    } else {
-      casoId = ids.comment().replace(/^cmt_/, 'cas_');
-      codigo = await generarCodigo(client, alumno.contrato);
+    // Todo reporte abre su caso (ya no se suman a uno existente).
+    const abrioCaso = true;
+    const casoId = ids.comment().replace(/^cmt_/, 'cas_');
+    const codigo = await generarCodigo(client, alumno.contrato);
+    {
       const numeroCaso = Number(alumno.casosCount || 0) + 1;
 
       await client.query(

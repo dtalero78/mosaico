@@ -11,12 +11,12 @@ import { esOrigenAdmin, ORIGEN_DOCENTE, type OrigenCaso } from '@/lib/casos-aten
  * Reportes de Casos de Atención — se crean SÓLO desde aquí (R1) y son
  * inmutables (R4): no hay PATCH ni DELETE.
  *
- * GET  ?academicaId=X  → casos abiertos del alumno, para que el panel del guía
- *                        sepa de antemano si tendrá que preguntar el destino.
- * POST { academicaId, texto, tema, eventoId?, bookingId?, destino? }
- *      Si el alumno tiene casos abiertos y no viene `destino`, responde 409 con
- *      `detail.tipo = 'caso_abierto'` y la lista, sin escribir nada: el panel
- *      muestra el modal "¿sumar al caso abierto o abrir uno nuevo?" (R2).
+ * GET  ?academicaId=X  → casos sin cerrar del alumno, para que el panel del guía
+ *                        avise de antemano si ya hay uno del mismo tipo.
+ * POST { academicaId, texto, tema, eventoId?, bookingId? }
+ *      Cada reporte abre su caso. Si el alumno ya tiene uno sin cerrar del MISMO
+ *      tipo, responde 409 con `detail.tipo = 'caso_mismo_tema'` y ese caso, sin
+ *      escribir nada: no se suma ni se abre otro (R2, dic-2026).
  *
  * El guía se toma de la SESIÓN. Única excepción: Servicio, al adicionar un caso
  * desde su informe, puede indicar `guiaId` para atribuirle la observación al guía
