@@ -5,6 +5,7 @@ import { ids } from '@/lib/id-generator';
 import { sendWhatsAppMessage } from '@/lib/whatsapp';
 import { resolverDestinoBienvenida } from '@/lib/destino-bienvenida';
 import { generarBookingsBeneficiario } from '@/services/cursos-campaign-eventos.service';
+import { activarElegibles } from '@/services/activacion-academica.service';
 import { registrarCambioAprobacion, nombreDe } from '@/lib/aprobacion-audit';
 
 /**
@@ -25,6 +26,8 @@ export interface ApproveResult {
   whatsappError: string | null;
   /** Agendamientos creados al aprobar (sólo beneficiarios). */
   bookingsCreados?: number;
+  /** Ficha académica y login activados al aprobar (curso a ≤10 días o ya empezado). */
+  activado?: boolean;
 }
 
 export interface ApproveOpts {
@@ -286,8 +289,8 @@ export async function approveOnePerson(
   // Generar bookings PRECARGADOS en los N eventos del curso del beneficiario.
   // Best-effort + idempotente: si falla NO rompe la aprobación; si un curso aún no
   // tiene eventos generados, simplemente no crea bookings (sin error).
-  // ACADEMICA y USUARIOS_ROLES siguen INACTIVOS — el cron los enciende 1 semana
-  // antes de inicioCurso. Aquí sólo se dejan listos los agendamientos.
+  // ACADEMICA y USUARIOS_ROLES se activan abajo si el curso está a ≤10 días;
+  // si no, los enciende el cron nocturno cuando llegue ese momento.
   let bookingsCreados = 0;
   if (person.tipoUsuario === 'BENEFICIARIO' && academicId) {
     try {
@@ -305,6 +308,21 @@ export async function approveOnePerson(
       console.log(`✅ [Approve] Bookings precargados para ${person.primerNombre}: ${creados}`);
     } catch (err: any) {
       console.warn(`⚠️ [Approve] No se pudieron generar bookings para ${personId}:`, err?.message || err);
+    }
+  }
+
+  // Activación EN EL ACTO si el curso empieza en ≤10 días o ya empezó (misma
+  // regla del cron nocturno). Antes se esperaba al cron de las 01:30 UTC, y quien
+  // se aprobaba con el curso en marcha no podía entrar a clases ese día.
+  // Best-effort: si falla, el cron lo activa esa noche.
+  let activado = false;
+  if (person.tipoUsuario === 'BENEFICIARIO' && academicId) {
+    try {
+      const r = await activarElegibles({ academicaIds: [academicId] });
+      activado = r.some(x => x.success);
+      if (activado) console.log(`✅ [Approve] Ficha académica y login activados (curso a ≤10 días): ${academicId}`);
+    } catch (err: any) {
+      console.warn(`⚠️ [Approve] No se pudo activar ${academicId}:`, err?.message || err);
     }
   }
 
@@ -356,6 +374,7 @@ export async function approveOnePerson(
     whatsappSent,
     whatsappError,
     bookingsCreados,
+    activado,
   };
 }
 
