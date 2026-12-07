@@ -12,10 +12,13 @@ import NivelacionesAgrupacionesTab from '@/components/servicio/NivelacionesAgrup
 import NivelacionesPendientesTab from '@/components/servicio/NivelacionesPendientesTab'
 import NivelacionesConfirmadasTab from '@/components/servicio/NivelacionesConfirmadasTab'
 import NivelacionesHistorialTab from '@/components/servicio/NivelacionesHistorialTab'
+import NivelacionesDepuracionTab from '@/components/servicio/NivelacionesDepuracionTab'
+import PlazosNivelacionBanner from '@/components/servicio/PlazosNivelacionBanner'
+import AvisoPlazoModal from '@/components/servicio/AvisoPlazoModal'
 import AdicionarNivelacionModal from '@/components/servicio/AdicionarNivelacionModal'
 import ConfirmacionCell from '@/components/servicio/ConfirmacionCell'
 import ResumenNivelaciones from '@/components/servicio/ResumenNivelaciones'
-import { etiquetaDuracionNivelacion } from '@/lib/nivelacion-confirmacion'
+import { etiquetaDuracionNivelacion, adicionAbierta, solicitudAbierta, MENSAJE_ADICION_CERRADA, MENSAJE_SOLICITUD_CERRADA } from '@/lib/nivelacion-confirmacion'
 
 interface Row {
   academicaId: string
@@ -42,7 +45,7 @@ interface Row {
 }
 interface Guia { id: string; nombre: string }
 
-type Tab = 'solicitudes' | 'agrupaciones' | 'pendientes' | 'confirmadas' | 'historial'
+type Tab = 'solicitudes' | 'agrupaciones' | 'pendientes' | 'confirmadas' | 'depuracion' | 'historial'
 
 /**
  * Solicitudes: lo que el Guía pidió y aún nadie resolvió (ACADEMICA.nivelacion).
@@ -57,8 +60,20 @@ function SolicitudesTab({ onCount, onMoved, refreshKey = 0 }: {
   /** Cambia cuando otra pestaña mueve una nivelación (p. ej. la devuelve aquí). */
   refreshKey?: number
 }) {
-  const { hasPermission } = usePermissions()
+  const { hasPermission, userRole } = usePermissions()
   const canGestion = hasPermission(ServicioPermission.NIVELACIONES_GESTION as any)
+  const esAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
+  const [avisoPlazo, setAvisoPlazo] = useState<string | null>(null)
+  /** Plazo semanal: Servicio adiciona hasta el jueves 12:00 y el guía solicita
+   *  hasta el miércoles 12:00 (se reabren el sábado). El botón sigue a la vista y
+   *  el intento fuera de plazo muestra el aviso. */
+  const abrirAdicionar = () => {
+    if (!esAdmin) {
+      if (userRole === 'GUIA' && !solicitudAbierta()) { setAvisoPlazo(MENSAJE_SOLICITUD_CERRADA); return }
+      if (userRole !== 'GUIA' && !adicionAbierta()) { setAvisoPlazo(MENSAJE_ADICION_CERRADA); return }
+    }
+    setAdicionar(true)
+  }
 
   const [curso, setCurso] = useState('')
   const [salon, setSalon] = useState('')
@@ -206,7 +221,7 @@ function SolicitudesTab({ onCount, onMoved, refreshKey = 0 }: {
         </div>
         <div className="flex flex-wrap items-center gap-2 mt-4">
           <PermissionGuard anyPermissions={[ServicioPermission.NIVELACIONES_ADICIONAR, ServicioPermission.NIVELACIONES_GESTION] as any}>
-            <button type="button" onClick={() => setAdicionar(true)}
+            <button type="button" onClick={abrirAdicionar}
               className="px-4 py-2 text-sm bg-orange-600 text-white rounded-lg hover:bg-orange-700 font-medium">
               + Adicionar Nivelación</button>
           </PermissionGuard>
@@ -222,6 +237,7 @@ function SolicitudesTab({ onCount, onMoved, refreshKey = 0 }: {
         </div>
       </div>
 
+      {avisoPlazo && <AvisoPlazoModal mensaje={avisoPlazo} onClose={() => setAvisoPlazo(null)} />}
       {adicionar && (
         <AdicionarNivelacionModal
           onClose={() => setAdicionar(false)}
@@ -336,6 +352,7 @@ function NivelacionesContent() {
   const [agrCount, setAgrCount] = useState<number | null>(null)
   const [penCount, setPenCount] = useState<number | null>(null)
   const [confCount, setConfCount] = useState<number | null>(null)
+  const [depCount, setDepCount] = useState<number | null>(null)
   /** Sube cada vez que una pestaña mueve una nivelación a otra: todas recargan. */
   const [refreshKey, setRefreshKey] = useState(0)
 
@@ -344,12 +361,14 @@ function NivelacionesContent() {
   const { hasPermission } = usePermissions()
   const verAgrupaciones = hasPermission(ServicioPermission.NIVELACIONES_AGRUPACIONES_VER as any)
   const verPendientes = hasPermission(ServicioPermission.NIVELACIONES_PENDIENTES_VER as any)
+  const verDepuracion = hasPermission(ServicioPermission.NIVELACIONES_DEPURACION as any)
 
   const tabs: Array<{ id: Tab; label: string; count: number | null }> = [
     { id: 'solicitudes', label: 'Solicitudes', count: solCount },
     ...(verAgrupaciones ? [{ id: 'agrupaciones' as Tab, label: 'Agrupaciones', count: agrCount }] : []),
     ...(verPendientes ? [{ id: 'pendientes' as Tab, label: 'Pendientes', count: penCount }] : []),
     { id: 'confirmadas', label: 'Confirmadas', count: confCount },
+    ...(verDepuracion ? [{ id: 'depuracion' as Tab, label: 'Depuración', count: depCount }] : []),
     { id: 'historial', label: 'Histórico', count: null },
   ]
 
@@ -357,6 +376,8 @@ function NivelacionesContent() {
     <div className="p-6 max-w-7xl mx-auto">
       <h1 className="text-2xl font-bold text-gray-900 mb-1">Nivelaciones</h1>
       <p className="text-gray-500 mb-4">El recorrido de una nivelación: la pide el Guía, se aprueba, se agrupa para dictarla y, con la asistencia marcada, pasa al histórico.</p>
+
+      <PlazosNivelacionBanner />
 
       <nav className="flex gap-1 border-b border-gray-200 mb-5 -mb-px">
         {tabs.map(t => (
@@ -398,6 +419,11 @@ function NivelacionesContent() {
       <div className={tab === 'confirmadas' ? '' : 'hidden'}>
         <NivelacionesConfirmadasTab onCount={setConfCount} refreshKey={refreshKey} />
       </div>
+      {verDepuracion && (
+        <div className={tab === 'depuracion' ? '' : 'hidden'}>
+          <NivelacionesDepuracionTab onCount={setDepCount} refreshKey={refreshKey} onMoved={() => setRefreshKey(k => k + 1)} />
+        </div>
+      )}
       <div className={tab === 'historial' ? '' : 'hidden'}>
         <NivelacionesHistorialTab refreshKey={refreshKey} onMoved={() => setRefreshKey(k => k + 1)} />
       </div>

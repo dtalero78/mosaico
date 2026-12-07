@@ -2,10 +2,17 @@ import 'server-only'
 import { handlerWithAuth, successResponse } from '@/lib/api-helpers'
 import { query, queryOne } from '@/lib/postgres'
 import { AcademicaRepository } from '@/repositories/academica.repository'
-import { NotFoundError, ValidationError } from '@/lib/errors'
+import { NotFoundError, ValidationError, AppError } from '@/lib/errors'
 import { requirePermission } from '@/lib/api-permissions'
 import { ServicioPermission } from '@/types/permissions'
-import { esHoraNivelacionValida, esDuracionNivelacionValida } from '@/lib/nivelacion-confirmacion'
+import {
+  esHoraNivelacionValida, esDuracionNivelacionValida, puedeConfirmar, solicitudAbierta,
+  MENSAJE_CONFIRMACION_VENCIDA, MENSAJE_SOLICITUD_CERRADA,
+} from '@/lib/nivelacion-confirmacion'
+import { agendamientoDeNivelacionActualDe } from '@/services/nivelacion-agendada.service'
+
+/** SUPER_ADMIN y ADMIN pueden solicitar/adicionar fuera de plazo (no confirmar). */
+const esAdmin = (session: any) => ['SUPER_ADMIN', 'ADMIN'].includes(String(session?.user?.role || ''))
 import { armarNivelacionViva } from '@/lib/nivelacion-viva'
 import { nivelacionVivaDe, errorNivelacionSinResolver } from '@/services/nivelacion.service'
 
@@ -83,9 +90,9 @@ export const PATCH = handlerWithAuth(async (request, { params }, session) => {
     return successResponse({ nivelacion: false, aprobadoNivelacion: true, NivelacionCount: curCount })
   }
   // Acción CONFIRMAR desde Servicio → marca la confirmación en nombre del alumno.
-  // No mira el plazo a propósito: es justamente la excepción para el alumno que
-  // no alcanzó a confirmar y avisó por otro canal. Queda registrado QUIÉN la
-  // confirmó, para distinguirla de la que confirmó el propio alumno.
+  // Respeta el MISMO plazo que el alumno (viernes 12:00 o el inicio de la
+  // nivelación): después nadie confirma, ni Servicio ni los administradores.
+  // Queda registrado QUIÉN la confirmó.
   if (body?.confirmar === true) {
     await requirePermission(session, ServicioPermission.NIVELACIONES_GESTION as any)
     const cur2 = await queryOne<{ detalleNivelacion: any; aprobadoNivelacion: boolean | null }>(
@@ -97,6 +104,10 @@ export const PATCH = handlerWithAuth(async (request, { params }, session) => {
     }
     if (det.confirmadoEn) {
       return successResponse({ confirmadoEn: det.confirmadoEn, confirmadoPor: det.confirmadoPor ?? null, yaEstaba: true })
+    }
+    const ag = await agendamientoDeNivelacionActualDe(rec._id, det.fecha).catch(() => null)
+    if (!puedeConfirmar(det, new Date(), ag?.eventoDia ?? null)) {
+      throw new AppError(MENSAJE_CONFIRMACION_VENCIDA, 400, 'VALIDATION_ERROR', { tipo: 'confirmacion_vencida' })
     }
     const confirmadoEn = new Date().toISOString()
     const nuevo = { ...det, confirmadoEn, confirmadoPor: 'SERVICIO', confirmadoPorNombre: session.user?.name || session.user?.email || null }
@@ -133,6 +144,11 @@ export const PATCH = handlerWithAuth(async (request, { params }, session) => {
   // tiene una, no que le falta la lección.
   const viva = await nivelacionVivaDe(rec._id)
   if (viva) throw errorNivelacionSinResolver(viva)
+
+  // Plazo del guía: hasta el miércoles 12:00; se reabre el sábado 00:00.
+  if (nivelacion && !solicitudAbierta() && !esAdmin(session)) {
+    throw new AppError(MENSAJE_SOLICITUD_CERRADA, 400, 'VALIDATION_ERROR', { tipo: 'solicitud_cerrada' })
+  }
 
   // Sin nivelación viva no hay nada que quitar. No se toca la fila: el detalle
   // que quede de una nivelación ya cerrada es historia, no una solicitud.

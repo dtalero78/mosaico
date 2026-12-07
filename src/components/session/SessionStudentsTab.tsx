@@ -22,6 +22,7 @@ import ReportarCasoModal from './ReportarCasoModal'
 import { isJumpStep as esJumpStep } from '@/lib/motor-academico'
 import {
   HORAS_NIVELACION, DURACIONES_NIVELACION, etiquetaDuracionNivelacion, NOTA_NIVELACION_SUGERIDA,
+  solicitudAbierta, MENSAJE_SOLICITUD_CERRADA,
 } from '@/lib/nivelacion-confirmacion'
 import {
   ETAPA_NIVELACION_META, TIPO_NIVELACION_SIN_RESOLVER, type NivelacionViva,
@@ -197,6 +198,9 @@ function CritRow({ Icon, checked, onChange, disabled, label }: {
   )
 }
 
+import AvisoPlazoModal, { esErrorDePlazo } from '@/components/servicio/AvisoPlazoModal'
+import { usePermissions } from '@/hooks/usePermissions'
+
 export default function SessionStudentsTab({
   evento,
   students,
@@ -265,6 +269,10 @@ export default function SessionStudentsTab({
   const [lecciones, setLecciones] = useState<Array<{ value: string; label: string; modulo: string }>>([])
   const [moduloActual, setModuloActual] = useState<string | null>(null)
   const [savingNivel, setSavingNivel] = useState(false)
+  // Plazo semanal del guía (miércoles 12:00): el servidor lo rechaza y aquí se avisa.
+  const [avisoPlazo, setAvisoPlazo] = useState<string | null>(null)
+  const { userRole } = usePermissions()
+  const esAdminSesion = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
 
   // Cierre de nivelación cuando el EVENTO es tipo NIVELACION
   const esNivelacionEvent = (evento?.tipo || evento?.evento) === 'NIVELACION'
@@ -380,6 +388,7 @@ export default function SessionStudentsTab({
         limpiarBorradorNivelacion(moduloActual)
         return
       }
+      if (esErrorDePlazo(r)) { setConfirmarNivel(false); setAvisoPlazo(r.error); return }
       if (!res.ok || r?.error) throw new Error(r?.error || 'Error al solicitar la nivelación')
       setConfirmarNivel(false)
       setNivelViva(r.viva || null)
@@ -587,6 +596,7 @@ export default function SessionStudentsTab({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {avisoPlazo && <AvisoPlazoModal mensaje={avisoPlazo} onClose={() => setAvisoPlazo(null)} />}
       {/* Lista de estudiantes */}
       <div className="lg:col-span-1">
         <div className="bg-white rounded-lg shadow-sm">
@@ -806,6 +816,8 @@ export default function SessionStudentsTab({
                         onChange={(e) => {
                           if (nivelViva) { setNivelBloqueo(nivelViva); return }
                           const c = e.target.checked
+                          // Plazo del guía: miércoles 12:00 → se reabre el sábado (admins exentos).
+                          if (c && !solicitudAbierta() && !esAdminSesion) { setAvisoPlazo(MENSAJE_SOLICITUD_CERRADA); return }
                           if (c) setNivelacion(true)
                           else limpiarBorradorNivelacion(moduloActual)
                         }}

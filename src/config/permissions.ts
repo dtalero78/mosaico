@@ -1239,6 +1239,13 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     description: 'Permite devolver a Pendientes (con casilla, unitario o masivo) una nivelación cerrada como «No asistió» en el Histórico. Requiere además la gestión de nivelaciones.',
   },
   {
+    code: ServicioPermission.NIVELACIONES_DEPURACION,
+    module: Module.SERVICIO,
+    section: 'Nivelaciones',
+    name: '↳ Pestaña "Depuración" y cancelar eventos',
+    description: 'Muestra la pestaña Depuración (eventos de nivelación vacíos, o en los que nadie confirmó al vencer el plazo) y permite cancelarlos: el evento se elimina y cada alumno vuelve a Solicitudes o pasa al Histórico como «Cancelada sin confirmar».',
+  },
+  {
     code: ServicioPermission.CASOS_ATENCION_VER,
     module: Module.SERVICIO,
     section: 'Casos Atención',

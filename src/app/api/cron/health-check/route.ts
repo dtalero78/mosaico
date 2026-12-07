@@ -48,7 +48,7 @@ export const GET = handlerWithAuth(async (_request, _ctx, session) => {
     crons: {
       'reactivate-onhold': summarize(reactivateLast, reactivatePending?.n ?? null),
       'expire-contracts':  summarize(expireLast, null),
-      // Semanal (jueves 22:00 de Chile): con el umbral diario saldría "stale"
+      // Semanal (viernes 12:00 de Chile): con el umbral diario saldría "stale"
       // seis días de cada siete, así que se le da su propia ventana.
       'cancelar-nivelaciones-sin-confirmar': summarize(nivelLast, null, 8 * 24 + 2),
     },

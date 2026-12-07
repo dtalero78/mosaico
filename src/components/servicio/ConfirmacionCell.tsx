@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import toast from 'react-hot-toast'
-import { estadoConfirmacion, HORAS_ANTES_CONFIRMACION } from '@/lib/nivelacion-confirmacion'
+import { estadoConfirmacion, corteConfirmacion, fmtCorte, MENSAJE_CONFIRMACION_VENCIDA } from '@/lib/nivelacion-confirmacion'
+import AvisoPlazoModal, { esErrorDePlazo } from './AvisoPlazoModal'
 
 /**
  * Celda "Confirmación" de las pestañas de Nivelaciones.
@@ -31,6 +32,7 @@ export default function ConfirmacionCell({
   soloLectura?: boolean
 }) {
   const [guardando, setGuardando] = useState(false)
+  const [aviso, setAviso] = useState<string | null>(null)
   const estado = estadoConfirmacion({ fecha: fechaSolicitud, confirmadoEn }, new Date(), fechaEvento ?? null)
 
   if (estado === 'sin-solicitud') return <span className="text-gray-300">—</span>
@@ -56,6 +58,8 @@ export default function ConfirmacionCell({
 
   const confirmar = async () => {
     if (!academicaId) return
+    // Vencido el plazo nadie confirma (ni Servicio): se avisa sin llamar al servidor.
+    if (estado === 'vencida') { setAviso(MENSAJE_CONFIRMACION_VENCIDA); return }
     setGuardando(true)
     try {
       const r = await fetch(`/api/postgres/students/${academicaId}/nivelacion`, {
@@ -63,6 +67,7 @@ export default function ConfirmacionCell({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ confirmar: true }),
       }).then(x => x.json())
+      if (esErrorDePlazo(r)) { setAviso(r.error); return }
       if (r.error) throw new Error(r.error)
       toast.success('Confirmada')
       onConfirmed?.()
@@ -72,16 +77,12 @@ export default function ConfirmacionCell({
   }
 
   const vencida = estado === 'vencida'
-  // El plazo se cuenta desde el horario asignado; sin agendamiento todavía no
-  // corre, y el título lo dice para no dar a entender que el alumno se demoró.
+  const corte = fmtCorte(corteConfirmacion({ fecha: fechaSolicitud }, fechaEvento ?? null))
   const badge = vencida
     ? { cls: 'bg-red-100 text-red-700', txt: 'Sin confirmar',
-        title: `El plazo venció: quedan menos de ${HORAS_ANTES_CONFIRMACION} horas para la nivelación` }
-    : fechaEvento
-      ? { cls: 'bg-amber-100 text-amber-700', txt: 'Pendiente',
-          title: `Puede confirmar hasta ${HORAS_ANTES_CONFIRMACION} horas antes de la nivelación` }
-      : { cls: 'bg-amber-100 text-amber-700', txt: 'Pendiente',
-          title: 'Sin horario asignado: el plazo empieza a correr cuando se agrupe' }
+        title: `El plazo para confirmar venció (${corte}, hora de Chile)` }
+    : { cls: 'bg-amber-100 text-amber-700', txt: 'Pendiente',
+        title: `Se puede confirmar hasta el ${corte} (hora de Chile)` }
 
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap">
@@ -96,6 +97,7 @@ export default function ConfirmacionCell({
           {guardando ? '…' : '✓'}
         </button>
       )}
+      {aviso && <AvisoPlazoModal mensaje={aviso} onClose={() => setAviso(null)} />}
     </span>
   )
 }

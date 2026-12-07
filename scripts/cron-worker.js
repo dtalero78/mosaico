@@ -175,7 +175,7 @@ async function executeExpireContracts() {
 }
 
 /**
- * Cancela las nivelaciones que nadie confirmo (jueves 22:00 de Chile)
+ * Cancela las nivelaciones que nadie confirmo (viernes 12:00 de Chile)
  */
 async function executeCancelarNivelaciones() {
   const timestamp = getLocalTimestamp();
@@ -257,11 +257,12 @@ cron.schedule('0 4 * * *', executeExpireContracts, {
   timezone: 'UTC'
 });
 
-// Cancelar nivelaciones sin confirmar: jueves a las 22:00 DE CHILE.
+// Cancelar nivelaciones sin confirmar: VIERNES a las 12:00 DE CHILE (cuando
+// vence el plazo para confirmar; antes era el jueves 22:00).
 // Va con timezone y no en UTC como los demas porque el corte es una hora local
 // del negocio: Chile cambia de huso dos veces al ano y con una hora UTC fija el
 // corte se moveria solo entre las 21:00 y las 22:00.
-cron.schedule('0 22 * * 4', executeCancelarNivelaciones, {
+cron.schedule('0 12 * * 5', executeCancelarNivelaciones, {
   scheduled: true,
   timezone: 'America/Santiago'
 });
@@ -277,7 +278,7 @@ console.log('   - activate-academica: Diariamente a las 01:30 UTC (8:30 PM Colom
 console.log('   - reconcile-pegados: Diariamente a las 02:00 UTC (9:00 PM Colombia)');
 console.log('   - reactivate-onhold: Diariamente a las 03:00 UTC (10:00 PM Colombia)');
 console.log('   - expire-contracts: Diariamente a las 04:00 UTC (11:00 PM Colombia)');
-console.log('   - cancelar-nivelaciones-sin-confirmar: Jueves a las 22:00 de Chile');
+console.log('   - cancelar-nivelaciones-sin-confirmar: Viernes a las 12:00 de Chile');
 console.log('   - asignacion-horas-semanal: Lunes a las 00:30 de Chile');
 
 // Ejecutar inmediatamente si se pasa el argumento --run-now

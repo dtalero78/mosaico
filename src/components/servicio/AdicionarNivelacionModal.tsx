@@ -20,6 +20,8 @@ interface Leccion { value: string; modulo: string }
  * Se elige el guía primero y no el alumno porque es lo que ata la nivelación a
  * una clase real: el servidor comprueba que ese guía dicte el salón del alumno.
  */
+import AvisoPlazoModal, { esErrorDePlazo } from './AvisoPlazoModal'
+
 export default function AdicionarNivelacionModal({ onClose, onCreated, prefill }: {
   onClose: () => void
   onCreated: () => void
@@ -47,6 +49,8 @@ export default function AdicionarNivelacionModal({ onClose, onCreated, prefill }
 
   const [cargando, setCargando] = useState(false)
   const [guardando, setGuardando] = useState(false)
+  // Plazos semanales (jueves 12:00 para Servicio, miércoles 12:00 para el guía).
+  const [avisoPlazo, setAvisoPlazo] = useState<string | null>(null)
 
   const opciones = (qs: string) =>
     fetch(`/api/postgres/casos-atencion/alta-opciones?${qs}`, { cache: 'no-store' }).then(r => r.json())
@@ -163,6 +167,7 @@ export default function AdicionarNivelacionModal({ onClose, onCreated, prefill }
           motivo: motivo.trim(),
         }),
       }).then(x => x.json())
+      if (esErrorDePlazo(r)) { setAvisoPlazo(r.error); return }
       if (r.error) throw new Error(r.error)
       toast.success(`Nivelación adicionada para ${r.nombre}`)
       onCreated()
@@ -176,6 +181,7 @@ export default function AdicionarNivelacionModal({ onClose, onCreated, prefill }
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+      {avisoPlazo && <AvisoPlazoModal mensaje={avisoPlazo} onClose={() => setAvisoPlazo(null)} />}
       <div className="bg-white rounded-xl shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
         <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
           <h3 className="font-semibold text-gray-900">Adicionar Nivelación</h3>

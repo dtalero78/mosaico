@@ -5,6 +5,7 @@ import { query } from '@/lib/postgres'
 import { ServicioPermission } from '@/types/permissions'
 import { condicionUsuarioSql, exprNombreCompleto } from '@/lib/filtro-usuario'
 import { agendamientosDeNivelacionActual } from '@/services/nivelacion-agendada.service'
+import { idsEventosEnDepuracion } from '@/services/nivelacion-depuracion.service'
 import { alcancePorGuia } from '@/services/guia-sesion.service'
 import { alcanceSinResultados } from '@/lib/alcance-guia'
 
@@ -36,7 +37,10 @@ export const GET = handlerWithAuth(async (request, _ctx, session) => {
   }
 
   const agendadas = await agendamientosDeNivelacionActual()
-  const ids = Array.from(agendadas.keys())
+  // Los eventos en Depuración (vacíos o sin ninguna confirmación al vencer el
+  // plazo) se gestionan en su propia pestaña: aquí no se muestran.
+  const enDepuracion = await idsEventosEnDepuracion()
+  const ids = Array.from(agendadas.keys()).filter((id) => !enDepuracion.has(agendadas.get(id)!.eventoId))
   if (!ids.length) {
     return successResponse({ rows: [], total: 0, cursos: [], lecciones: [], guias: [], soloPropios: !!alcance.soloPropios })
   }

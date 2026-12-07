@@ -3,7 +3,7 @@ import { handlerWithAuth, successResponse } from '@/lib/api-helpers';
 import { resolveStudentFromSession } from '@/services/panel-estudiante.service';
 import { queryOne, query } from '@/lib/postgres';
 import { getPresignedVideoUrl } from '@/lib/spaces';
-import { corteConfirmacion, estadoConfirmacion, fechaCicloConfirmacion } from '@/lib/nivelacion-confirmacion';
+import { corteConfirmacion, estadoConfirmacion } from '@/lib/nivelacion-confirmacion';
 import { agendamientoDeNivelacionActualDe } from '@/services/nivelacion-agendada.service';
 
 export const GET = handlerWithAuth(async (request, context, session) => {
@@ -104,13 +104,10 @@ export const GET = handlerWithAuth(async (request, context, session) => {
     const det = niv?.detalleNivelacion || null;
     // Vale mientras la nivelación siga viva: pedida o ya aprobada sin dictarse.
     if (det?.fecha && (niv?.nivelacion === true || niv?.aprobadoNivelacion === true)) {
-      // El plazo se cuenta desde el HORARIO ASIGNADO, así que hace falta el
-      // evento — el de ESTA solicitud (misma regla que Agrupaciones/Pendientes:
-      // el agendamiento de una nivelación anterior no es su horario). Sin
-      // agendamiento la confirmación queda abierta: el alumno aún no tiene qué
-      // confirmar y el panel le oculta el botón.
+      // El plazo (viernes 12:00, o el inicio si es antes) depende del evento de
+      // ESTA solicitud — también si ya empezó, para no confundirlo con «sin evento».
       const ag = await agendamientoDeNivelacionActualDe(
-        (student as any).academicaId, det.fecha, { soloFuturos: true }
+        (student as any).academicaId, det.fecha
       ).catch(() => null);
       nivelacionSolicitud = {
         fecha: det.fecha,
@@ -118,7 +115,7 @@ export const GET = handlerWithAuth(async (request, context, session) => {
         leccion: det.leccion ?? null,
         confirmadoEn: det.confirmadoEn ?? null,
         confirmadoPor: det.confirmadoPor ?? null,
-        corte: corteConfirmacion(fechaCicloConfirmacion(det)),
+        corte: corteConfirmacion(det, ag?.eventoDia ?? null),
         estado: estadoConfirmacion(det, new Date(), ag?.eventoDia ?? null),
       };
     }

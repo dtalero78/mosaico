@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { query } from '@/lib/postgres'
 import { recordCronRun } from '@/lib/cron-runs'
-import { debeCancelarse, corteCancelacion, fechaCicloConfirmacion } from '@/lib/nivelacion-confirmacion'
+import { debeCancelarse, corteConfirmacion } from '@/lib/nivelacion-confirmacion'
 import { agendamientosDeNivelacionActual } from '@/services/nivelacion-agendada.service'
 
 const CRON_SECRET = process.env.CRON_SECRET
@@ -9,19 +9,18 @@ const CRON_SECRET = process.env.CRON_SECRET
 /**
  * Cron Job: cancelar las nivelaciones que nadie confirmó
  *
- * Corre los **jueves a las 22:00 de Chile** (cron-worker con `timezone`, no en
- * UTC: Chile cambia de huso dos veces al año y con una hora UTC fija el corte se
- * movería solo). Trece horas después de que se le cierra la puerta al alumno —
- * ese margen es para que Servicio pueda confirmar a mano lo que haga falta.
+ * Corre los **viernes a las 12:00 de Chile** (cron-worker con `timezone`, no en
+ * UTC: Chile cambia de huso dos veces al año), justo cuando vence el plazo para
+ * confirmar — para el alumno y para Servicio (dic-2026; antes jueves 22:00).
  *
  * Cancela la nivelación **sólo si se cumplen las tres**:
  *   - está viva (pedida o aprobada) y sin confirmar;
- *   - su corte de las 22:00 ya pasó;
+ *   - su plazo (viernes 12:00 del ciclo de la solicitud) ya pasó;
  *   - **no tiene evento agendado**.
  *
  * La última condición es la importante: si ya se agrupó, hay un guía y un
  * horario comprometidos y borrarla dejaría un evento con un asistente menos sin
- * que nadie se enterara. Esas se gestionan a mano. "Tiene evento" se decide con
+ * que nadie se enterara. Esas van a la pestaña Depuración (todos sin confirmar). "Tiene evento" se decide con
  * la MISMA regla que Agrupaciones/Pendientes (`nivelacion-agendada.service`):
  * sólo cuenta el agendamiento hecho después de la solicitud actual — el de una
  * nivelación anterior, ya dictada, no protege a la nueva de cancelarse.
@@ -82,7 +81,7 @@ export async function GET(request: NextRequest) {
             confirmadoEn: null,
             confirmadoPor: null,
             resultado: 'CANCELADA_SIN_CONFIRMAR',
-            comentario: `Cancelada automáticamente: nadie confirmó antes del ${corteCancelacion(fechaCicloConfirmacion(det))} (hora de Chile).`,
+            comentario: `Cancelada automáticamente: nadie confirmó antes del ${corteConfirmacion(det).replace('T', ' ')} (hora de Chile).`,
             marcadoPor: 'cron@lgs-plataforma.com',
             // La solicitud COMPLETA (hora, duración, motivo, guía): `detalleNivelacion`
             // se borra aquí, y sin esta copia una recuperación desde el Histórico

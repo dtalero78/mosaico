@@ -5,6 +5,8 @@ import { XMarkIcon, CheckCircleIcon } from '@heroicons/react/24/outline'
 import { format } from 'date-fns'
 import { es } from 'date-fns/locale'
 import toast from 'react-hot-toast'
+import AvisoPlazoModal, { esErrorDePlazo } from '@/components/servicio/AvisoPlazoModal'
+import { fmtCorte, MENSAJE_CONFIRMACION_VENCIDA } from '@/lib/nivelacion-confirmacion'
 
 // La nivelación se puede cancelar hasta 3 h antes del evento. El servidor
 // rechaza a los 60 min (CANCEL_DEADLINE_MINUTES, común a todos los bookings),
@@ -68,12 +70,17 @@ export default function NivelacionProgramadaCard({
 
   const confirmada = solicitud?.estado === 'confirmada'
   const puedeConfirmar = solicitud?.estado === 'abierta'
+  const vencida = solicitud?.estado === 'vencida'
+  const [aviso, setAviso] = useState<string | null>(null)
 
   const confirmar = async () => {
+    // Vencido el plazo (viernes 12:00 o el inicio) el botón sigue a la vista y avisa.
+    if (vencida) { setAviso(MENSAJE_CONFIRMACION_VENCIDA); return }
     setConfirmando(true)
     try {
       const r = await fetch('/api/postgres/panel-estudiante/nivelacion/confirmar', { method: 'POST' })
         .then(x => x.json())
+      if (esErrorDePlazo(r)) { setAviso(r.error); return }
       if (r.error) throw new Error(r.error)
       toast.success('¡Confirmada! Te esperamos en la nivelación.')
       onConfirmed?.()
@@ -129,7 +136,7 @@ export default function NivelacionProgramadaCard({
         <div className="flex-shrink-0 flex flex-col items-end gap-2">
           {/* Sólo con el agendamiento hecho: confirmar sin horario asignado no
               dice nada, y el alumno no puede saber si le sirve esa hora. */}
-          {puedeConfirmar && booking && (
+          {(puedeConfirmar || vencida) && booking && (
             <button
               onClick={confirmar}
               disabled={confirmando}
@@ -176,15 +183,15 @@ export default function NivelacionProgramadaCard({
             Tienes una nivelación programada. Cuando tu horario esté disponible, confírmalo con el
             botón verde. A partir de ese momento, contaremos con tu asistencia.
           </p>
-          {/* El plazo se cuenta desde el horario del evento, no desde una fecha
-              fija: el botón sólo aparece cuando ya hay agendamiento. */}
-          <p className="text-xs text-orange-800/80 mt-1">
-            Confirma al menos con <strong>tres horas</strong> antes del horario que se te asigne.
-          </p>
+          {solicitud?.corte && (
+            <p className="text-xs text-orange-800/80 mt-1">
+              Puedes confirmar hasta el <strong>{fmtCorte(solicitud.corte)}</strong> (hora de Chile).
+            </p>
+          )}
         </>
       ) : pedida ? (
         <p className="text-xs text-red-700/90 mt-3">
-          El plazo para confirmar venció. Comunícate con el Área de Servicio.
+          El plazo para confirmar la asistencia ya venció (viernes 12:00, hora de Chile).
         </p>
       ) : (
         /* Ya agendada y sin confirmación pendiente. */
@@ -193,6 +200,7 @@ export default function NivelacionProgramadaCard({
           con al menos 3 horas de anticipación.
         </p>
       )}
+      {aviso && <AvisoPlazoModal mensaje={aviso} onClose={() => setAviso(null)} />}
     </div>
   )
 }

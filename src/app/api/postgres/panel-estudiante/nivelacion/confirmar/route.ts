@@ -4,7 +4,8 @@ import { ids } from '@/lib/id-generator';
 import { resolveStudentFromSession } from '@/services/panel-estudiante.service';
 import { query, queryOne } from '@/lib/postgres';
 import { ValidationError } from '@/lib/errors';
-import { puedeConfirmarAlumno, corteConfirmacion, fechaCicloConfirmacion, MENSAJE_CONFIRMACION_VENCIDA } from '@/lib/nivelacion-confirmacion';
+import { puedeConfirmar, corteConfirmacion, MENSAJE_CONFIRMACION_VENCIDA } from '@/lib/nivelacion-confirmacion';
+import { AppError } from '@/lib/errors';
 import { agendamientoDeNivelacionActualDe } from '@/services/nivelacion-agendada.service';
 
 /**
@@ -36,14 +37,12 @@ export const POST = handlerWithAuth(async (_request, _ctx, session) => {
   if (det.confirmadoEn) {
     return successResponse({ confirmadoEn: det.confirmadoEn, confirmadoPor: det.confirmadoPor ?? null, yaEstaba: true });
   }
-  // El plazo se cuenta desde el HORARIO ASIGNADO — el de ESTA solicitud, con la
-  // misma regla que Agrupaciones/Pendientes. Se resuelve aquí y no se acepta
+  // Plazo: viernes 12:00 de la semana del evento, o su inicio si es antes (sin
+  // evento, el viernes del ciclo de la solicitud). Se resuelve aquí y no se acepta
   // del cliente: quien confirma no debe poder decidir su propio plazo.
-  const ag = await agendamientoDeNivelacionActualDe(
-    student.academicaId, det.fecha, { soloFuturos: true }
-  ).catch(() => null);
-  if (!puedeConfirmarAlumno(det, new Date(), ag?.eventoDia ?? null)) {
-    throw new ValidationError(MENSAJE_CONFIRMACION_VENCIDA);
+  const ag = await agendamientoDeNivelacionActualDe(student.academicaId, det.fecha).catch(() => null);
+  if (!puedeConfirmar(det, new Date(), ag?.eventoDia ?? null)) {
+    throw new AppError(MENSAJE_CONFIRMACION_VENCIDA, 400, 'VALIDATION_ERROR', { tipo: 'confirmacion_vencida' });
   }
 
   const confirmadoEn = new Date().toISOString();
@@ -87,5 +86,5 @@ export const POST = handlerWithAuth(async (_request, _ctx, session) => {
     console.warn('[nivelacion/confirmar] no se pudo arrastrar el caso:', e);
   }
 
-  return successResponse({ confirmadoEn, confirmadoPor: 'ESTUDIANTE', corte: corteConfirmacion(fechaCicloConfirmacion(det)), casoActualizado });
+  return successResponse({ confirmadoEn, confirmadoPor: 'ESTUDIANTE', corte: corteConfirmacion(det, ag?.eventoDia ?? null), casoActualizado });
 });

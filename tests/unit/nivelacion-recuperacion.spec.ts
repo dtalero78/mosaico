@@ -23,7 +23,7 @@ const ENTRADA = {
   comentario: 'Cancelada automáticamente…', marcadoPor: 'cron@lgs-plataforma.com',
   solicitud: SOLICITUD,
 }
-const AHORA = new Date('2026-10-17T15:00:00.000Z') // viernes 12:00 Chile
+const AHORA = new Date('2026-10-17T15:00:00.000Z') // sábado 12:00 Chile
 const OK = { esUltima: true, tieneNivelacionViva: false }
 
 test('se recupera sólo una cancelada sin confirmar, la última y sin otra viva', () => {
@@ -59,12 +59,12 @@ test('una cancelada antes de guardar la solicitud vuelve con módulo, lección y
 test('el plazo corre desde la recuperación: el cron no la vuelve a cancelar de inmediato', () => {
   const det = detalleRecuperado(ENTRADA, 'Servicio', AHORA)
   expect(fechaCicloConfirmacion(det)).toBe(AHORA.toISOString())
-  // Con la fecha original, el corte (jueves 15-oct 22:00) ya pasó: se cancelaría.
+  // Con la fecha original, el corte (viernes 16-oct 12:00) ya pasó: se cancelaría.
   expect(debeCancelarse({ fecha: SOLICITUD.fecha }, AHORA)).toBe(true)
-  // Recuperada el viernes 16: el corte pasa al jueves 22-oct 22:00 Chile.
+  // Recuperada el sábado 17: el corte pasa al viernes 23-oct 12:00 Chile.
   expect(debeCancelarse(det, AHORA)).toBe(false)
-  expect(debeCancelarse(det, new Date('2026-10-23T00:59:00.000Z'))).toBe(false) // jue 21:59
-  expect(debeCancelarse(det, new Date('2026-10-23T01:00:00.000Z'))).toBe(true)  // jue 22:00
+  expect(debeCancelarse(det, new Date('2026-10-23T14:59:00.000Z'))).toBe(false) // vie 11:59
+  expect(debeCancelarse(det, new Date('2026-10-23T15:00:00.000Z'))).toBe(true)  // vie 12:00
 })
 
 test('la entrada se marca recuperada y el conteo devuelve el que quitó el cron', () => {

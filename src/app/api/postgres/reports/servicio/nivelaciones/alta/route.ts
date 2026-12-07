@@ -3,9 +3,12 @@ import { handlerWithAuth, successResponse } from '@/lib/api-helpers'
 import { requireAnyPermission } from '@/lib/api-permissions'
 import { esRolGuia, guiaIdDeSesion } from '@/services/guia-sesion.service'
 import { query, queryOne } from '@/lib/postgres'
-import { ValidationError, NotFoundError } from '@/lib/errors'
+import { ValidationError, NotFoundError, AppError } from '@/lib/errors'
 import { ServicioPermission } from '@/types/permissions'
-import { esHoraNivelacionValida, esDuracionNivelacionValida } from '@/lib/nivelacion-confirmacion'
+import {
+  esHoraNivelacionValida, esDuracionNivelacionValida, adicionAbierta, solicitudAbierta,
+  MENSAJE_ADICION_CERRADA, MENSAJE_SOLICITUD_CERRADA,
+} from '@/lib/nivelacion-confirmacion'
 import { nivelacionVivaDe, errorNivelacionSinResolver } from '@/services/nivelacion.service'
 
 /**
@@ -36,6 +39,18 @@ export const POST = handlerWithAuth(async (request, _ctx, session) => {
     ServicioPermission.NIVELACIONES_ADICIONAR as any,
     ServicioPermission.NIVELACIONES_GESTION as any,
   ])
+
+  // Plazos de la semana (hora de Chile): Servicio adiciona hasta el jueves 12:00;
+  // el guía que adiciona a su nombre, hasta el miércoles 12:00 (su propio corte).
+  // Se reabren el sábado 00:00. SUPER_ADMIN y ADMIN pueden fuera de plazo.
+  const rol = String((session as any)?.user?.role || '')
+  if (!['SUPER_ADMIN', 'ADMIN'].includes(rol)) {
+    if (esRolGuia(session)) {
+      if (!solicitudAbierta()) throw new AppError(MENSAJE_SOLICITUD_CERRADA, 400, 'VALIDATION_ERROR', { tipo: 'solicitud_cerrada' })
+    } else if (!adicionAbierta()) {
+      throw new AppError(MENSAJE_ADICION_CERRADA, 400, 'VALIDATION_ERROR', { tipo: 'adicion_cerrada' })
+    }
+  }
 
   const body = await request.json().catch(() => ({}))
   const academicaId = String(body?.academicaId || '').trim()
