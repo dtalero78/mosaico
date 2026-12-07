@@ -1,6 +1,10 @@
 import 'server-only';
-import { query } from '@/lib/postgres';
+import { query, withTransaction } from '@/lib/postgres';
+import type { PoolClient } from 'pg';
+import { randomUUID } from 'crypto';
 import { ValidationError } from '@/lib/errors';
+import { bookingConRegistroSql } from '@/lib/booking-registro';
+import { AdvisorEventLogRepository } from '@/repositories/advisor-event-log.repository';
 import { ids } from '@/lib/id-generator';
 import { recolocarCursoDesdeHoy } from './cursos-campaign-eventos.service';
 import { esAprobadoSql } from '@/lib/estados';
@@ -18,7 +22,9 @@ import { esAprobadoSql } from '@/lib/estados';
  * suspendida, se crea una al final y el resto no se toca (mismo id, asistencia,
  * rúbrica, cierre). Antes se regeneraba el curso entero, que perdía todo lo que no
  * fuera la asistencia. Por eso sólo se suspenden o reactivan clases que aún no
- * empiezan. Por eso NO se toca
+ * empiezan — salvo con el permiso SUSPENDER_SESIONES.PASADAS (dic-2026): una clase
+ * ya pasada que NO se dictó (sin registro, sin cerrar) se borra explícitamente
+ * (`borrarClasePasada`) y la recolocación agrega la sesión al final. NO se toca
  * CURSOS_CAMPAIGN.finalCurso: es la ventana nominal con la que se cuenta el nº de
  * sesiones — si se extendiera, cada regeneración añadiría una sesión de más. El
  * fin real del curso es la fecha del último evento (`ultimaSesion`).
@@ -180,10 +186,69 @@ function agruparPorCurso(items: SuspensionItem[]): Map<string, string[]> {
  * Suspende las fechas indicadas y regenera cada curso afectado.
  * Devuelve el cambio real por curso (última sesión antes → después).
  */
+interface PasadaRow {
+  _id: string;
+  advisor: string | null;
+  dia: any;
+  hora: string | null;
+  tipo: string | null;
+  nivel: string | null;
+  step: string | null;
+  titulo: string | null;
+  tituloONivel: string | null;
+  sesionCerrada: boolean | null;
+  cursoNombre: string;
+  fechaLocal: string;
+  conRegistro: boolean;
+}
+
+/**
+ * Borra una clase YA PASADA que no se dictó: deja copia en PURGE_LOG, la registra
+ * como 'Suspended' en el Control de Horas del guía (como al eliminar un evento) y
+ * borra sus agendamientos y el evento. Dentro de la transacción de la suspensión.
+ */
+async function borrarClasePasada(
+  client: PoolClient, ev: PasadaRow, motivo: string,
+  actor: { email?: string | null; nombre?: string | null },
+) {
+  // Se vuelve a comprobar con el evento bloqueado: entre la validación y aquí el
+  // guía pudo marcar asistencia.
+  const lock = await client.query(`SELECT "sesionCerrada" FROM "CALENDARIO" WHERE "_id" = $1 FOR UPDATE`, [ev._id]);
+  if (!lock.rows[0]) return;
+  const bookings = (await client.query(
+    `SELECT b.*, ${bookingConRegistroSql('b')} AS "__registro" FROM "ACADEMICA_BOOKINGS" b
+      WHERE b."eventoId" = $1 OR b."idEvento" = $1`, [ev._id])).rows;
+  if (lock.rows[0].sesionCerrada === true || bookings.some((b: any) => b.__registro)) {
+    throw new ValidationError(`${ev.cursoNombre} (${ev.fechaLocal}): la clase ya tiene registro o está cerrada; no se suspende.`);
+  }
+  const { cursoNombre, fechaLocal, conRegistro, ...evento } = ev;
+  await client.query(
+    `INSERT INTO "PURGE_LOG" ("_id","tipoPurga","contrato","titularId","titularNombre","snapshot","motivo",
+                              "realizadoPor","realizadoPorNombre","ip","userAgent","filasBorradas")
+     VALUES ($1,'SUSPENSION_SESION_PASADA',NULL,NULL,$2,$3::jsonb,$4,$5,$6,NULL,NULL,$7::jsonb)`,
+    [randomUUID(), `${cursoNombre} · ${fechaLocal}`,
+     JSON.stringify({ evento, bookings: bookings.map(({ __registro, ...b }: any) => b) }),
+     motivo, actor.email || null, actor.nombre || null,
+     JSON.stringify({ CALENDARIO: 1, ACADEMICA_BOOKINGS: bookings.length })]);
+  if (ev.advisor) {
+    await AdvisorEventLogRepository.insert({
+      advisorId: ev.advisor, eventoId: ev._id, estado: 'Suspended',
+      fechaEvento: ev.dia, horaInicio: ev.hora as any, tipo: ev.tipo as any, nivel: ev.nivel as any,
+      step: ev.step as any, tituloEvento: (ev.tituloONivel || ev.titulo) as any,
+      horaFin: null, observaciones: null,
+      canceladoPor: actor.email || 'system', motivoTransicion: `[Suspende Sesión] ${motivo}`,
+    } as any, client);
+  }
+  await client.query(`DELETE FROM "ACADEMICA_BOOKINGS" WHERE "eventoId" = $1 OR "idEvento" = $1`, [ev._id]);
+  await client.query(`DELETE FROM "CALENDARIO" WHERE "_id" = $1`, [ev._id]);
+}
+
 export async function suspender(
   items: SuspensionItem[],
   motivo: string,
-  actor: { email?: string | null; nombre?: string | null }
+  actor: { email?: string | null; nombre?: string | null },
+  /** Con el permiso SUSPENDER_SESIONES.PASADAS (o SUPER_ADMIN/ADMIN). */
+  opts: { permitirPasadas?: boolean } = {},
 ): Promise<CambioCurso[]> {
   if (!items?.length) throw new ValidationError('No hay sesiones seleccionadas');
   if (!motivo || !motivo.trim()) throw new ValidationError('El motivo es obligatorio');
@@ -191,22 +256,37 @@ export async function suspender(
   const porCurso = agruparPorCurso(items);
   const out: CambioCurso[] = [];
 
-  // Sólo clases que aún no empiezan: el pasado no se recoloca (antes se regeneraba
-  // el curso entero y la clase dictada se borraba con su asistencia).
+  // Clases que ya empezaron. Sin el permiso de pasadas se rechazan (recolocar sólo
+  // trabaja de hoy en adelante). Con él, se aceptan SÓLO si no se dictaron: sin
+  // asistencia ni registro y sin cerrar — una clase dictada es historia.
+  const pasadas = new Map<string, PasadaRow[]>();   // cursoId → eventos ya iniciados
   const yaIniciadas: string[] = [];
+  const conHistoria: string[] = [];
   for (const [cursoId, fechas] of Array.from(porCurso.entries())) {
-    const r = await query<{ curso: string; fecha: string }>(
-      `SELECT cc."campaign" || ' · ' || cc."tipoCurso" || ' · Salón ' || COALESCE(cc."salon",'—') AS curso,
-              ((c."dia" AT TIME ZONE '${TZ}')::date)::text AS fecha
+    const r = await query<PasadaRow>(
+      `SELECT c.*, cc."campaign" || ' · ' || cc."tipoCurso" || ' · Salón ' || COALESCE(cc."salon",'—') AS "cursoNombre",
+              ((c."dia" AT TIME ZONE '${TZ}')::date)::text AS "fechaLocal",
+              EXISTS (SELECT 1 FROM "ACADEMICA_BOOKINGS" b
+                       WHERE (b."eventoId" = c."_id" OR b."idEvento" = c."_id") AND ${bookingConRegistroSql('b')}) AS "conRegistro"
          FROM "CALENDARIO" c JOIN "CURSOS_CAMPAIGN" cc ON cc."_id" = c."cursoCampaignId"
         WHERE c."cursoCampaignId" = $1 AND c."dia" < NOW()
+          AND UPPER(COALESCE(c."tipo",'SESSION')) = 'SESSION'
           AND ((c."dia" AT TIME ZONE '${TZ}')::date)::text = ANY($2::text[])`, [cursoId, fechas]);
-    yaIniciadas.push(...r.rows.map(x => `${x.curso} (${x.fecha})`));
+    if (r.rows.length) pasadas.set(cursoId, r.rows);
+    for (const x of r.rows) {
+      yaIniciadas.push(`${x.cursoNombre} (${x.fechaLocal})`);
+      if (x.conRegistro || x.sesionCerrada === true) conHistoria.push(`${x.cursoNombre} (${x.fechaLocal})`);
+    }
   }
-  if (yaIniciadas.length) {
+  const lista = (a: string[]) => a.slice(0, 6).join(', ') + (a.length > 6 ? ` y ${a.length - 6} más` : '');
+  if (yaIniciadas.length && !opts.permitirPasadas) {
     throw new ValidationError(
-      `No se puede suspender una clase que ya empezó o ya se dictó: ${yaIniciadas.slice(0, 6).join(', ')}` +
-      (yaIniciadas.length > 6 ? ` y ${yaIniciadas.length - 6} más` : '') + '. Quítalas de la selección.');
+      `No se puede suspender una clase que ya empezó o ya se dictó: ${lista(yaIniciadas)}. Quítalas de la selección.`);
+  }
+  if (conHistoria.length) {
+    throw new ValidationError(
+      `Estas clases ya tienen asistencia o registro, o están cerradas — se dictaron y no se suspenden: ${lista(conHistoria)}. ` +
+      `Si no se dictaron, limpia primero esos registros.`);
   }
 
   for (const [cursoId, fechas] of Array.from(porCurso.entries())) {
@@ -218,14 +298,23 @@ export async function suspender(
     const antes = await resumenCurso(cursoId);
 
     try {
-      for (const f of fechas) {
-        await query(
-          `INSERT INTO "CURSOS_SUSPENSIONES" ("_id","cursoCampaignId","fecha","motivo","realizadoPor","realizadoPorNombre","_createdDate")
-           VALUES ($1,$2,$3::date,$4,$5,$6,NOW())
-           ON CONFLICT ("cursoCampaignId","fecha") DO NOTHING`,
-          [ids.event(), cursoId, f, motivo.trim(), actor.email || null, actor.nombre || null]
-        );
-      }
+      // La suspensión y el borrado de las clases pasadas van juntos: si algo falla,
+      // la clase sigue en su fecha y no queda una suspensión a medias.
+      await withTransaction(async (client) => {
+        for (const f of fechas) {
+          await client.query(
+            `INSERT INTO "CURSOS_SUSPENSIONES" ("_id","cursoCampaignId","fecha","motivo","realizadoPor","realizadoPorNombre","_createdDate")
+             VALUES ($1,$2,$3::date,$4,$5,$6,NOW())
+             ON CONFLICT ("cursoCampaignId","fecha") DO NOTHING`,
+            [ids.event(), cursoId, f, motivo.trim(), actor.email || null, actor.nombre || null]
+          );
+        }
+        for (const ev of pasadas.get(cursoId) || []) {
+          await borrarClasePasada(client, ev, motivo.trim(), actor);
+        }
+      });
+      // Recoloca de hoy en adelante: agrega al final la sesión que falta y vuelve a
+      // repartir las lecciones (la que no se dio pasa a la clase siguiente).
       const regen = await recolocarCursoDesdeHoy(cursoId);
       const despues = await resumenCurso(cursoId);
       out.push({

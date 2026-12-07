@@ -1,6 +1,6 @@
 import 'server-only';
 import { handlerWithAuth, successResponse } from '@/lib/api-helpers';
-import { requirePermission } from '@/lib/api-permissions';
+import { requirePermission, tienePermiso } from '@/lib/api-permissions';
 import { AcademicoPermission } from '@/types/permissions';
 import { suspender, reactivar } from '@/services/suspender-sesiones.service';
 
@@ -28,6 +28,9 @@ export const POST = handlerWithAuth(async (request, _ctx, session) => {
     return successResponse({ reactivado: true, cambios: [cambio] });
   }
 
-  const cambios = await suspender(body?.items || [], body?.motivo || '', actor);
+  // Suspender una clase YA PASADA (que no se dictó) exige además su propio permiso;
+  // SUPER_ADMIN/ADMIN lo tienen por bypass. El servicio valida que no tenga registro.
+  const permitirPasadas = await tienePermiso(session, AcademicoPermission.SUSPENDER_SESIONES_PASADAS);
+  const cambios = await suspender(body?.items || [], body?.motivo || '', actor, { permitirPasadas });
   return successResponse({ cambios });
 });

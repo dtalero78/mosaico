@@ -57,6 +57,11 @@ function Content() {
   const { hasPermission, isRole } = usePermissions()
   const puedeGestionar = hasPermission(AcademicoPermission.SUSPENDER_SESIONES_GESTION)
     || isRole('SUPER_ADMIN') || isRole('ADMIN')
+  // Suspender una clase YA PASADA que no se dictó: permiso propio (SUPER_ADMIN/ADMIN por bypass).
+  const puedePasadas = puedeGestionar && (hasPermission(AcademicoPermission.SUSPENDER_SESIONES_PASADAS)
+    || isRole('SUPER_ADMIN') || isRole('ADMIN'))
+  /** Una pasada sólo se puede suspender si no se dictó (sin asistencia). */
+  const seleccionable = (s: Sesion) => !s.yaEmpezo || (puedePasadas && s.conAsistencia === 0)
 
   const [cursosOpt, setCursosOpt] = useState<CursoOpt[]>([])
   const [guiasOpt, setGuiasOpt] = useState<GuiaOpt[]>([])
@@ -177,6 +182,7 @@ function Content() {
     set(Array.from(e.target.selectedOptions as any).map((o: any) => o.value))
 
   const conAsistenciaSel = sesiones.filter(s => sel.has(s.eventoId) && s.conAsistencia > 0)
+  const pasadasSel = sesiones.filter(s => sel.has(s.eventoId) && s.yaEmpezo)
 
   return (
     <div className="space-y-6">
@@ -250,7 +256,7 @@ function Content() {
           <div className="flex items-center justify-between mb-3">
             <h2 className="font-semibold text-gray-900">Sesiones encontradas ({sesiones.length})</h2>
             <div className="flex gap-2">
-              <button className="btn-secondary text-xs" onClick={() => setSel(new Set(sesiones.filter(s => !s.yaEmpezo).map(s => s.eventoId)))}>Marcar todas</button>
+              <button className="btn-secondary text-xs" onClick={() => setSel(new Set(sesiones.filter(seleccionable).map(s => s.eventoId)))}>Marcar todas</button>
               <button className="btn-secondary text-xs" onClick={() => setSel(new Set())}>Desmarcar</button>
             </div>
           </div>
@@ -273,12 +279,18 @@ function Content() {
                 {sesiones.map(s => (
                   <tr key={s.eventoId} className={sel.has(s.eventoId) ? 'bg-red-50' : ''}>
                     <td className="px-3 py-2">
-                      <input type="checkbox" checked={!s.yaEmpezo && sel.has(s.eventoId)} onChange={() => toggle(s.eventoId)}
-                        disabled={!puedeGestionar || s.yaEmpezo}
-                        title={s.yaEmpezo ? 'Ya empezó o se dictó: no se puede suspender' : undefined}
+                      <input type="checkbox" checked={seleccionable(s) && sel.has(s.eventoId)} onChange={() => toggle(s.eventoId)}
+                        disabled={!puedeGestionar || !seleccionable(s)}
+                        title={!s.yaEmpezo ? undefined
+                          : !puedePasadas ? 'Ya pasó: suspender una clase pasada requiere su permiso'
+                          : s.conAsistencia > 0 ? 'Ya se dictó (tiene asistencia): no se puede suspender'
+                          : 'Ya pasó y no se dictó: se puede suspender'}
                         className="h-4 w-4 rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
                     </td>
-                    <td className="px-3 py-2 whitespace-nowrap">{fmt(s.fecha)}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">
+                      {fmt(s.fecha)}
+                      {s.yaEmpezo && <span className="ml-2 badge bg-gray-100 text-gray-600 text-[10px]">Ya pasó</span>}
+                    </td>
                     <td className="px-3 py-2">{s.hora}</td>
                     <td className="px-3 py-2 font-medium">{s.tipoCurso}</td>
                     <td className="px-3 py-2">Salón {s.salon || '—'} · {s.horarioCurso}</td>
@@ -376,6 +388,15 @@ function Content() {
                     </p>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {pasadasSel.length > 0 && (
+              <div className="bg-red-50 border border-red-200 rounded-lg p-3 mb-4 text-sm text-red-900">
+                ⚠️ {pasadasSel.length} sesión(es) seleccionada(s) <strong>ya pasaron</strong> y no se dictaron:
+                se borran con sus agendamientos, le quedan al guía como <strong>Suspended</strong> en el Control de
+                Horas, y la sesión se agrega al final del curso; la lección que no se dio pasa a la clase siguiente.
+                Se guarda copia de lo borrado. Una suspensión pasada no se puede reactivar desde aquí.
               </div>
             )}
 

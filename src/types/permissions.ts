@@ -309,6 +309,8 @@ export enum AcademicoPermission {
   // La sesión suspendida se corre al final del curso para TODO el salón.
   SUSPENDER_SESIONES_VER     = 'ACADEMICO.SUSPENDER_SESIONES.VER',
   SUSPENDER_SESIONES_GESTION = 'ACADEMICO.SUSPENDER_SESIONES.GESTION',
+  // Suspender una clase YA PASADA que no se dictó (sin registro): se borra y se corre al final.
+  SUSPENDER_SESIONES_PASADAS = 'ACADEMICO.SUSPENDER_SESIONES.PASADAS',
   FESTIVOS_GESTION           = 'ACADEMICO.FESTIVOS.GESTION',
 }
 

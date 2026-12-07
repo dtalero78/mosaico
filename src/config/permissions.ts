@@ -924,6 +924,13 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     description: 'Permite suspender las sesiones seleccionadas (y revertir una suspensión). La sesión suspendida se corre al final del curso, extendiéndolo para TODOS los alumnos de ese salón. Acción masiva — pensado para SUPER_ADMIN / ADMIN / COORDINADOR_ACADEMICO.',
   },
   {
+    code: AcademicoPermission.SUSPENDER_SESIONES_PASADAS,
+    module: Module.ACADEMICO,
+    section: 'Suspender Sesiones',
+    name: '↳ Suspender sesiones ya pasadas',
+    description: 'Permite suspender una clase que YA PASÓ y no se dictó (sin asistencia ni registro, sin cerrar): se borra con sus agendamientos, queda como Suspended en el Control de Horas del guía y la sesión se agrega al final del curso. Requiere también "Suspender / reactivar sesiones".',
+  },
+  {
     code: AcademicoPermission.FESTIVOS_GESTION,
     module: Module.ACADEMICO,
     section: 'Festivos',
