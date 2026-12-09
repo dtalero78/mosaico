@@ -26,23 +26,23 @@ test('los cortes de la semana', () => {
   const p = plazosSemana(new Date('2026-12-07T13:00:00.000Z')) // lunes 10:00 Chile
   expect(p).toEqual({
     viernes: '2026-12-11',
-    solicitar: '2026-12-09T12:00',
-    adicionar: '2026-12-10T12:00',
+    solicitar: '2026-12-10T00:00',
+    adicionar: '2026-12-11T00:00',
     confirmar: '2026-12-11T12:00',
     reapertura: '2026-12-12T00:00',
   })
 })
 
-test('el guía solicita hasta el miércoles 12:00 y se reabre el sábado', () => {
-  expect(solicitudAbierta(new Date('2026-12-09T14:59:00.000Z'))).toBe(true)  // mié 11:59
-  expect(solicitudAbierta(new Date('2026-12-09T15:00:00.000Z'))).toBe(false) // mié 12:00
+test('el guía solicita todo el miércoles y se reabre el sábado', () => {
+  expect(solicitudAbierta(new Date('2026-12-10T02:59:00.000Z'))).toBe(true)  // mié 23:59
+  expect(solicitudAbierta(new Date('2026-12-10T03:00:00.000Z'))).toBe(false) // jue 00:00
   expect(solicitudAbierta(new Date('2026-12-12T02:59:00.000Z'))).toBe(false) // vie 23:59
   expect(solicitudAbierta(new Date('2026-12-12T03:00:00.000Z'))).toBe(true)  // sáb 00:00
 })
 
-test('Servicio adiciona hasta el jueves 12:00', () => {
-  expect(adicionAbierta(new Date('2026-12-10T14:59:00.000Z'))).toBe(true)  // jue 11:59
-  expect(adicionAbierta(new Date('2026-12-10T15:00:00.000Z'))).toBe(false) // jue 12:00
+test('Servicio adiciona todo el jueves', () => {
+  expect(adicionAbierta(new Date('2026-12-11T02:59:00.000Z'))).toBe(true)  // jue 23:59
+  expect(adicionAbierta(new Date('2026-12-11T03:00:00.000Z'))).toBe(false) // vie 00:00
   expect(adicionAbierta(new Date('2026-12-12T03:00:00.000Z'))).toBe(true)  // sáb 00:00
 })
 

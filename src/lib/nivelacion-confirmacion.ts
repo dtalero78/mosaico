@@ -5,9 +5,11 @@
  * va de SÁBADO 00:00 a VIERNES, y tiene tres cortes (hora de Chile):
  *
  *   sábado 00:00 ── se abre el ciclo
- *   miércoles 12:00 ── el guía ya no puede SOLICITAR (se reabre el sábado)
- *   jueves 12:00 ── Servicio ya no puede «+ Adicionar Nivelación» (se reabre el
- *                   sábado). Aprobar, agrupar y agendar siguen abiertas.
+ *   miércoles (todo el día) ── el guía puede SOLICITAR; cierra el jueves 00:00
+ *                   y se reabre el sábado.
+ *   jueves (todo el día) ── Servicio puede «+ Adicionar Nivelación»; cierra el
+ *                   viernes 00:00 y se reabre el sábado. Aprobar, agrupar y
+ *                   agendar siguen abiertas.
  *   viernes 12:00 ── NADIE confirma asistencia (ni el alumno, ni Servicio, ni
  *                    los administradores), o al empezar la nivelación si es antes.
  *                    A esa hora el sistema cancela las solicitudes sin confirmar
@@ -172,8 +174,10 @@ export function plazosSemana(now: Date = new Date()): PlazosSemana {
   const viernes = viernesDe(now);
   return {
     viernes,
-    solicitar: `${sumarDias(viernes, MIERCOLES - VIERNES)}T${hh}:00`,
-    adicionar: `${sumarDias(viernes, JUEVES - VIERNES)}T${hh}:00`,
+    // Todo el miércoles (guía) y todo el jueves (Servicio): el corte es la
+    // medianoche que los cierra, o sea el jueves 00:00 y el viernes 00:00.
+    solicitar: `${sumarDias(viernes, MIERCOLES - VIERNES + 1)}T00:00`,
+    adicionar: `${sumarDias(viernes, JUEVES - VIERNES + 1)}T00:00`,
     confirmar: `${viernes}T${hh}:00`,
     reapertura: `${sumarDias(viernes, 1)}T00:00`,
   };
@@ -259,9 +263,9 @@ export function fmtCorte(s: string): string {
 export const MENSAJE_CONFIRMACION_VENCIDA =
   'El plazo para confirmar la asistencia ya venció. Las confirmaciones cierran el viernes a las 12:00 (hora de Chile), o al empezar la nivelación si es antes.';
 export const MENSAJE_SOLICITUD_CERRADA =
-  'El plazo para solicitar nivelaciones de esta semana cerró el miércoles a las 12:00. Podrás solicitar de nuevo desde el sábado a las 00:00 (hora de Chile).';
+  'El plazo para solicitar nivelaciones de esta semana cerró el miércoles a las 23:59. Podrás solicitar de nuevo desde el sábado a las 00:00 (hora de Chile).';
 export const MENSAJE_ADICION_CERRADA =
-  'El plazo para adicionar nivelaciones de esta semana cerró el jueves a las 12:00. Podrás adicionar de nuevo desde el sábado a las 00:00 (hora de Chile).';
+  'El plazo para adicionar nivelaciones de esta semana cerró el jueves a las 23:59. Podrás adicionar de nuevo desde el sábado a las 00:00 (hora de Chile).';
 
 /** `detail.tipo` de los rechazos por plazo: la pantalla los muestra en un modal. */
 export type TipoPlazo = 'confirmacion_vencida' | 'solicitud_cerrada' | 'adicion_cerrada';
