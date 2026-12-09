@@ -49,7 +49,7 @@ export default function AdicionarNivelacionModal({ onClose, onCreated, prefill }
 
   const [cargando, setCargando] = useState(false)
   const [guardando, setGuardando] = useState(false)
-  // Plazos semanales (jueves 12:00 para Servicio, miércoles 12:00 para el guía).
+  // Plazos semanales (todo el jueves para Servicio, todo el miércoles para el guía).
   const [avisoPlazo, setAvisoPlazo] = useState<string | null>(null)
 
   const opciones = (qs: string) =>

@@ -40,8 +40,8 @@ export const POST = handlerWithAuth(async (request, _ctx, session) => {
     ServicioPermission.NIVELACIONES_GESTION as any,
   ])
 
-  // Plazos de la semana (hora de Chile): Servicio adiciona hasta el jueves 12:00;
-  // el guía que adiciona a su nombre, hasta el miércoles 12:00 (su propio corte).
+  // Plazos de la semana (hora de Chile): Servicio adiciona todo el jueves (cierra el viernes 00:00);
+  // el guía que adiciona a su nombre, todo el miércoles (cierra el jueves 00:00; su propio corte).
   // Se reabren el sábado 00:00. SUPER_ADMIN y ADMIN pueden fuera de plazo.
   const rol = String((session as any)?.user?.role || '')
   if (!['SUPER_ADMIN', 'ADMIN'].includes(rol)) {

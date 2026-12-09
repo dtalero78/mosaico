@@ -2,8 +2,8 @@
 
 /**
  * Modal de los plazos semanales de Nivelaciones (lib/nivelacion-confirmacion):
- * confirmar después del viernes 12:00, solicitar después del miércoles 12:00 y
- * adicionar después del jueves 12:00. El intento muestra el aviso en vez de
+ * confirmar después del viernes 12:00, solicitar después del miércoles (23:59) y
+ * adicionar después del jueves (23:59). El intento muestra el aviso en vez de
  * esconder la acción, para que se entienda por qué no se puede.
  */
 export default function AvisoPlazoModal({ mensaje, onClose }: { mensaje: string; onClose: () => void }) {

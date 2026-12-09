@@ -269,7 +269,7 @@ export default function SessionStudentsTab({
   const [lecciones, setLecciones] = useState<Array<{ value: string; label: string; modulo: string }>>([])
   const [moduloActual, setModuloActual] = useState<string | null>(null)
   const [savingNivel, setSavingNivel] = useState(false)
-  // Plazo semanal del guía (miércoles 12:00): el servidor lo rechaza y aquí se avisa.
+  // Plazo semanal del guía (todo el miércoles): el servidor lo rechaza y aquí se avisa.
   const [avisoPlazo, setAvisoPlazo] = useState<string | null>(null)
   const { userRole } = usePermissions()
   const esAdminSesion = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
@@ -816,7 +816,7 @@ export default function SessionStudentsTab({
                         onChange={(e) => {
                           if (nivelViva) { setNivelBloqueo(nivelViva); return }
                           const c = e.target.checked
-                          // Plazo del guía: miércoles 12:00 → se reabre el sábado (admins exentos).
+                          // Plazo del guía: todo el miércoles → se reabre el sábado (admins exentos).
                           if (c && !solicitudAbierta() && !esAdminSesion) { setAvisoPlazo(MENSAJE_SOLICITUD_CERRADA); return }
                           if (c) setNivelacion(true)
                           else limpiarBorradorNivelacion(moduloActual)

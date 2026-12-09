@@ -64,8 +64,8 @@ function SolicitudesTab({ onCount, onMoved, refreshKey = 0 }: {
   const canGestion = hasPermission(ServicioPermission.NIVELACIONES_GESTION as any)
   const esAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
   const [avisoPlazo, setAvisoPlazo] = useState<string | null>(null)
-  /** Plazo semanal: Servicio adiciona hasta el jueves 12:00 y el guía solicita
-   *  hasta el miércoles 12:00 (se reabren el sábado). El botón sigue a la vista y
+  /** Plazo semanal: Servicio adiciona todo el jueves y el guía solicita
+   *  todo el miércoles (se reabren el sábado). El botón sigue a la vista y
    *  el intento fuera de plazo muestra el aviso. */
   const abrirAdicionar = () => {
     if (!esAdmin) {

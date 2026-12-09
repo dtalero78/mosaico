@@ -145,7 +145,7 @@ export const PATCH = handlerWithAuth(async (request, { params }, session) => {
   const viva = await nivelacionVivaDe(rec._id)
   if (viva) throw errorNivelacionSinResolver(viva)
 
-  // Plazo del guía: hasta el miércoles 12:00; se reabre el sábado 00:00.
+  // Plazo del guía: todo el miércoles (cierra el jueves 00:00); se reabre el sábado 00:00.
   if (nivelacion && !solicitudAbierta() && !esAdmin(session)) {
     throw new AppError(MENSAJE_SOLICITUD_CERRADA, 400, 'VALIDATION_ERROR', { tipo: 'solicitud_cerrada' })
   }
