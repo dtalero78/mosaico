@@ -1,4 +1,5 @@
 import 'server-only'
+import { fichaDePersonaSql } from '@/lib/ficha-academica';
 import { handlerWithAuth, successResponse } from '@/lib/api-helpers'
 import { requirePermission } from '@/lib/api-permissions'
 import { query } from '@/lib/postgres'
@@ -97,7 +98,7 @@ export const GET = handlerWithAuth(async (request, _ctx, session) => {
             -- quien ya soltó el salón (retractado, OnHold o cupo liberado).
             AND NOT EXISTS (
               SELECT 1 FROM "PEOPLE" pb
-               WHERE pb."numeroId" = ab."numeroId"
+               WHERE ${fichaDePersonaSql('ab', 'pb')}
                  AND pb."tipoUsuario" IN ('BENEFICIARIO','BENEFICIARIA')
                  AND NOT (${cupoOcupadoSql('pb')})
             )

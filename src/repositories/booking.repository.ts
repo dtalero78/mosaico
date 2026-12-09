@@ -265,7 +265,7 @@ class BookingRepositoryClass extends BaseRepository {
          -- inactivos), y el Guía tiene que ver exactamente a quién esperar.
          AND (UPPER(COALESCE(ev."tipo", ev."evento", '')) = 'GRADUACION' OR NOT EXISTS (
            SELECT 1 FROM "PEOPLE" pb
-            WHERE pb."numeroId" = a."numeroId"
+            WHERE ${fichaDePersonaSql('a', 'pb')}
               AND pb."tipoUsuario" IN ('BENEFICIARIO','BENEFICIARIA')
               AND NOT (${cupoOcupadoSql('pb')})
          ))
