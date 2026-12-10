@@ -1,6 +1,6 @@
 import type { Permission } from '@/types/permissions'
 
-export type ReportType = 'sessions-jumps' | 'training-clubs' | 'welcome'
+export type ReportType = 'sessions' | 'clubs' | 'welcome'
 
 export interface FilterState {
   fechaInicio:   string
@@ -35,29 +35,6 @@ export interface ChartsData {
   rankingAdvisors:       ChartPoint[]
   heatmapDiaHora:        HeatmapPoint[]
 
-  // Split SESSION vs JUMP (solo sessions-jumps)
-  sessionsPorNivel?:          ChartPoint[]
-  sessionsPorHora?:           ChartPoint[]
-  sesionesAsistencia?:        TimeSeriesPoint[]
-  jumpsPorNivel?:             ChartPoint[]
-  jumpsPorHora?:              ChartPoint[]
-  jumpsAsistencia?:           TimeSeriesPoint[]
-  rankingAdvisorsSesiones?:   ChartPoint[]
-  rankingAdvisorsJumps?:      ChartPoint[]
-  heatmapSesiones?:           HeatmapPoint[]
-  heatmapJumps?:              HeatmapPoint[]
-
-  // Split TRAINING vs CLUB (solo training-clubs)
-  trainingPorNivel?:        ChartPoint[]
-  trainingPorHora?:         ChartPoint[]
-  trainingAsistencia?:      TimeSeriesPoint[]
-  clubesPorNivel?:          ChartPoint[]
-  clubesPorHora?:           ChartPoint[]
-  clubesAsistencia?:        TimeSeriesPoint[]
-  rankingAdvisorsTraining?: ChartPoint[]
-  rankingAdvisorsClub?:     ChartPoint[]
-  heatmapTraining?:         HeatmapPoint[]
-  heatmapClub?:             HeatmapPoint[]
 }
 
 export interface TableRow {

@@ -22,8 +22,7 @@ import { InformesPermission } from '@/types/permissions'
  * Gateado por INFORMES.ACADEMICA.HORAS_ADVISOR (SUPER_ADMIN/ADMIN bypass).
  */
 
-const TIPOS = ['sesiones', 'jumps', 'training', 'clubes', 'welcome', 'essential', 'otros'] as const
-type Tipo = typeof TIPOS[number]
+const TIPOS = ['sesiones', 'clubes', 'welcome', 'otros'] as const
 const TIPO_FILTROS = ['all', ...TIPOS]
 
 interface HorasAdvisorRow {
@@ -33,11 +32,8 @@ interface HorasAdvisorRow {
   numeroId: string | null
   activo: boolean
   sesiones: number
-  jumps: number
-  training: number
   clubes: number
   welcome: number
-  essential: number
   otros: number
   conducted: number
   suspended: number
@@ -46,26 +42,19 @@ interface HorasAdvisorRow {
 }
 
 /** CASE que clasifica cada evento en un tipo. `cols` mapea las columnas según la tabla. */
-function tipoExpr(cols: { nivel: string; tipo: string; titulos: string[]; step: string }): string {
+function tipoExpr(cols: { nivel: string; tipo: string; titulos: string[] }): string {
   const tituloMatch = (pat: string) => cols.titulos.map(t => `${t} ILIKE '${pat}'`).join(' OR ')
-  const numStep = `NULLIF(REGEXP_REPLACE(${cols.step}, '[^0-9]', '', 'g'), '')`
   return `
     CASE
-      WHEN ${cols.nivel} = 'ESS' AND ${cols.tipo} = 'SESSION' THEN 'essential'
       WHEN (${cols.nivel} = 'WELCOME' OR ${cols.tipo} = 'WELCOME' OR ${tituloMatch('%WELCOME%')}) THEN 'welcome'
-      WHEN ${cols.tipo} = 'CLUB' AND (${tituloMatch('TRAINING -%')}) THEN 'training'
       WHEN ${cols.tipo} = 'CLUB' THEN 'clubes'
-      WHEN ${cols.tipo} = 'SESSION'
-        AND ${cols.nivel} IS DISTINCT FROM 'WELCOME' AND ${cols.nivel} IS DISTINCT FROM 'ESS'
-        AND ${numStep} IS NOT NULL AND ${numStep}::int % 5 = 0 THEN 'jumps'
-      WHEN ${cols.tipo} = 'SESSION'
-        AND ${cols.nivel} IS DISTINCT FROM 'WELCOME' AND ${cols.nivel} IS DISTINCT FROM 'ESS' THEN 'sesiones'
+      WHEN ${cols.tipo} = 'SESSION' AND ${cols.nivel} IS DISTINCT FROM 'WELCOME' THEN 'sesiones'
       ELSE 'otros'
     END`
 }
 
-const CAL_TIPO = tipoExpr({ nivel: 'c."nivel"', tipo: 'c."tipo"', titulos: ['c."nombreEvento"', 'c."tituloONivel"'], step: 'c."step"' })
-const LOG_TIPO = tipoExpr({ nivel: 'l."nivel"', tipo: 'l."tipo"', titulos: ['l."tituloEvento"'], step: 'l."step"' })
+const CAL_TIPO = tipoExpr({ nivel: 'c."nivel"', tipo: 'c."tipo"', titulos: ['c."nombreEvento"', 'c."tituloONivel"'] })
+const LOG_TIPO = tipoExpr({ nivel: 'l."nivel"', tipo: 'l."tipo"', titulos: ['l."tituloEvento"'] })
 
 export const GET = handlerWithAuth(async (req, _ctx, session) => {
   await requirePermission(session, InformesPermission.ACAD_HORAS_ADVISOR)
@@ -84,11 +73,8 @@ export const GET = handlerWithAuth(async (req, _ctx, session) => {
     WITH conducted AS (
       SELECT a."_id" AS advisor_id,
         COUNT(*) FILTER (WHERE t.tipo = 'sesiones')::int  AS sesiones,
-        COUNT(*) FILTER (WHERE t.tipo = 'jumps')::int     AS jumps,
-        COUNT(*) FILTER (WHERE t.tipo = 'training')::int  AS training,
         COUNT(*) FILTER (WHERE t.tipo = 'clubes')::int    AS clubes,
         COUNT(*) FILTER (WHERE t.tipo = 'welcome')::int   AS welcome,
-        COUNT(*) FILTER (WHERE t.tipo = 'essential')::int AS essential,
         COUNT(*) FILTER (WHERE t.tipo = 'otros')::int     AS otros,
         COUNT(*)::int AS conducted
       FROM "CALENDARIO" c
@@ -126,11 +112,8 @@ export const GET = handlerWithAuth(async (req, _ctx, session) => {
       COALESCE(a."activo", false) AS "activo",
       COALESCE(url."numberid", ure."numberid") AS "numeroId",
       COALESCE(co.sesiones, 0)  AS "sesiones",
-      COALESCE(co.jumps, 0)     AS "jumps",
-      COALESCE(co.training, 0)  AS "training",
       COALESCE(co.clubes, 0)    AS "clubes",
       COALESCE(co.welcome, 0)   AS "welcome",
-      COALESCE(co.essential, 0) AS "essential",
       COALESCE(co.otros, 0)     AS "otros",
       COALESCE(co.conducted, 0) AS "conducted",
       COALESCE(lo.suspended, 0) AS "suspended",
@@ -166,11 +149,8 @@ export const GET = handlerWithAuth(async (req, _ctx, session) => {
   // ── Totales ──
   const totals = {
     sesiones:  rows.reduce((s, r) => s + n(r.sesiones), 0),
-    jumps:     rows.reduce((s, r) => s + n(r.jumps), 0),
-    training:  rows.reduce((s, r) => s + n(r.training), 0),
     clubes:    rows.reduce((s, r) => s + n(r.clubes), 0),
     welcome:   rows.reduce((s, r) => s + n(r.welcome), 0),
-    essential: rows.reduce((s, r) => s + n(r.essential), 0),
     otros:     rows.reduce((s, r) => s + n(r.otros), 0),
     conducted: rows.reduce((s, r) => s + n(r.conducted), 0),
     suspended: rows.reduce((s, r) => s + n(r.suspended), 0),
@@ -202,11 +182,8 @@ export const GET = handlerWithAuth(async (req, _ctx, session) => {
   // Composición de conducted por tipo (gráfica nueva)
   const byType = [
     { name: 'Sesiones',  value: totals.sesiones },
-    { name: 'Jumps',     value: totals.jumps },
-    { name: 'Training',  value: totals.training },
     { name: 'Talleres',    value: totals.clubes },
     { name: 'Welcome',   value: totals.welcome },
-    { name: 'Essential', value: totals.essential },
     { name: 'Otros',     value: totals.otros },
   ].filter(d => d.value > 0)
 

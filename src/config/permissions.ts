@@ -1059,16 +1059,8 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
   },
 
   // -- Sección: Asistencia (cada informe con su botón CSV debajo) --
-  { code: InformesPermission.ASIS_SESIONES,        module: Module.INFORMES, section: 'Asistencia', name: 'Informe "Sesiones"',                    description: 'Ver el informe Asistencia → Sesiones' },
-  { code: InformesPermission.ASIS_SESIONES_EXP,    module: Module.INFORMES, section: 'Asistencia', name: '↳ Descargar CSV (Sesiones)',            description: 'Botón Exportar CSV del informe Asistencia → Sesiones' },
   { code: InformesPermission.ASIS_CLUBES,          module: Module.INFORMES, section: 'Asistencia', name: 'Informe "Talleres"',                      description: 'Ver el informe Asistencia → Talleres' },
   { code: InformesPermission.ASIS_CLUBES_EXP,      module: Module.INFORMES, section: 'Asistencia', name: '↳ Descargar CSV (Talleres)',              description: 'Botón Exportar CSV del informe Asistencia → Talleres' },
-  { code: InformesPermission.ASIS_COMPLEMENTARIAS,     module: Module.INFORMES, section: 'Asistencia', name: 'Informe "Actividades Complementarias"', description: 'Ver el informe Asistencia → Actividades Complementarias' },
-  { code: InformesPermission.ASIS_COMPLEMENTARIAS_EXP, module: Module.INFORMES, section: 'Asistencia', name: '↳ Descargar CSV (Complementarias)',     description: 'Botón Exportar CSV del informe Asistencia → Actividades Complementarias' },
-  { code: InformesPermission.ASIS_WELCOME,         module: Module.INFORMES, section: 'Asistencia', name: 'Informe "Welcome Session"',             description: 'Ver el informe Asistencia → Welcome Session' },
-  { code: InformesPermission.ASIS_WELCOME_EXP,     module: Module.INFORMES, section: 'Asistencia', name: '↳ Descargar CSV (Welcome Session)',     description: 'Botón Exportar CSV del informe Asistencia → Welcome Session' },
-  { code: InformesPermission.ASIS_XPAIS,           module: Module.INFORMES, section: 'Asistencia', name: 'Informe "X País"',                      description: 'Ver el informe Asistencia → X País' },
-  { code: InformesPermission.ASIS_XPAIS_EXP,       module: Module.INFORMES, section: 'Asistencia', name: '↳ Descargar CSV (X País)',              description: 'Botón Exportar CSV del informe Asistencia → X País' },
 
   // -- Sección: Programación --
   { code: InformesPermission.PROG_SESIONES_JUMPS,     module: Module.INFORMES, section: 'Programación', name: 'Informe "Sesiones - Jumps"',         description: 'Ver el informe Programación → Sesiones - Jumps' },
@@ -1081,16 +1073,10 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
   // -- Sección: Advisors --
   { code: InformesPermission.ADV_SESIONES,      module: Module.INFORMES, section: 'Advisors', name: 'Informe "Sesiones"',     description: 'Ver el informe Advisors → Sesiones' },
   { code: InformesPermission.ADV_SESIONES_EXP,  module: Module.INFORMES, section: 'Advisors', name: '↳ Descargar CSV (Sesiones)',   description: 'Botón Exportar CSV del informe Advisors → Sesiones' },
-  { code: InformesPermission.ADV_JUMPS,         module: Module.INFORMES, section: 'Advisors', name: 'Informe "Jumps"',        description: 'Ver el informe Advisors → Jumps' },
-  { code: InformesPermission.ADV_JUMPS_EXP,     module: Module.INFORMES, section: 'Advisors', name: '↳ Descargar CSV (Jumps)',      description: 'Botón Exportar CSV del informe Advisors → Jumps' },
-  { code: InformesPermission.ADV_TRAINING,      module: Module.INFORMES, section: 'Advisors', name: 'Informe "Training"',     description: 'Ver el informe Advisors → Training' },
-  { code: InformesPermission.ADV_TRAINING_EXP,  module: Module.INFORMES, section: 'Advisors', name: '↳ Descargar CSV (Training)',   description: 'Botón Exportar CSV del informe Advisors → Training' },
   { code: InformesPermission.ADV_CLUBES,        module: Module.INFORMES, section: 'Advisors', name: 'Informe "Talleres"',       description: 'Ver el informe Advisors → Talleres' },
   { code: InformesPermission.ADV_CLUBES_EXP,    module: Module.INFORMES, section: 'Advisors', name: '↳ Descargar CSV (Talleres)',     description: 'Botón Exportar CSV del informe Advisors → Talleres' },
   { code: InformesPermission.ADV_WELCOME,       module: Module.INFORMES, section: 'Advisors', name: 'Informe "Welcome"',      description: 'Ver el informe Advisors → Welcome' },
   { code: InformesPermission.ADV_WELCOME_EXP,   module: Module.INFORMES, section: 'Advisors', name: '↳ Descargar CSV (Welcome)',    description: 'Botón Exportar CSV del informe Advisors → Welcome' },
-  { code: InformesPermission.ADV_ESSENTIAL,     module: Module.INFORMES, section: 'Advisors', name: 'Informe "Essential"',    description: 'Ver el informe Advisors → Essential' },
-  { code: InformesPermission.ADV_ESSENTIAL_EXP, module: Module.INFORMES, section: 'Advisors', name: '↳ Descargar CSV (Essential)',  description: 'Botón Exportar CSV del informe Advisors → Essential' },
   { code: InformesPermission.ADV_RESUMEN,       module: Module.INFORMES, section: 'Advisors', name: 'Informe "Resumen"',      description: 'Ver el informe Advisors → Resumen' },
   { code: InformesPermission.ADV_RESUMEN_EXP,   module: Module.INFORMES, section: 'Advisors', name: '↳ Descargar CSV (Resumen)',    description: 'Botón Exportar CSV del informe Advisors → Resumen' },
 
@@ -1099,17 +1085,12 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
   { code: InformesPermission.ACAD_HORAS_ADVISOR_EXP, module: Module.INFORMES, section: 'Académica', name: '↳ Descargar CSV (Horas Advisor)', description: 'Botón Exportar CSV del informe Académica → Horas Advisor' },
   { code: InformesPermission.USUARIOS,               module: Module.INFORMES, section: 'Académica', name: 'Informe "Usuarios"',             description: 'Ver el informe Académica → Usuarios (asistencia por usuario)' },
   { code: InformesPermission.ACAD_USUARIOS_EXP,      module: Module.INFORMES, section: 'Académica', name: '↳ Descargar CSV (Usuarios)',      description: 'Botón Exportar CSV del informe Académica → Usuarios' },
-  { code: InformesPermission.ACAD_INFOACADEMIC,      module: Module.INFORMES, section: 'Académica', name: 'Informe "InfoAcademic User"',     description: 'Ver el informe Académica → InfoAcademic User (reporte ejecutivo)' },
   { code: InformesPermission.ACAD_HOLD_VIGENCIAS,    module: Module.INFORMES, section: 'Académica', name: 'Informe "Hold & Vigencias"',      description: 'Ver el monitoreo del cron: desbloqueos por OnHold vencido, bloqueos por contrato vencido e inconsistencias (no procesados) con su causa' },
   { code: InformesPermission.ACAD_HOLD_VIGENCIAS_EXP, module: Module.INFORMES, section: 'Académica', name: '↳ Descargar CSV (Hold & Vigencias)', description: 'Botón Exportar CSV del informe Académica → Hold & Vigencias' },
   { code: InformesPermission.ACAD_X_NIVELES,         module: Module.INFORMES, section: 'Académica', name: 'Informe "X Niveles"',             description: 'Ver el listado de usuarios académicos por nivel (BN1…DONE o todos) con filtros de fecha, conteo y exportación CSV' },
   { code: InformesPermission.ACAD_X_NIVELES_EXP,     module: Module.INFORMES, section: 'Académica', name: '↳ Descargar CSV (X Niveles)',      description: 'Botón Exportar CSV del informe Académica → X Niveles' },
-  { code: InformesPermission.ACAD_CONCILIACION_STEPS,     module: Module.INFORMES, section: 'Académica', name: 'Informe "Conciliación Steps"',     description: 'Ver el monitoreo del cron reconcile-pegados: salud del job nocturno, pegados limpios pendientes (con causa inferida), pegados con flags para revisión manual y acciones del rango' },
-  { code: InformesPermission.ACAD_CONCILIACION_STEPS_EXP, module: Module.INFORMES, section: 'Académica', name: '↳ Descargar CSV (Conciliación Steps)', description: 'Botón Exportar CSV del informe Académica → Conciliación Steps' },
   { code: InformesPermission.ACAD_POR_VENCER,             module: Module.INFORMES, section: 'Académica', name: 'Informe "Por Vencer"',               description: 'Listado de contratos con finalContrato dentro de un rango (hoy → hoy+1mes por defecto), con toggle Titulares / Beneficiarios. En modo Beneficiario muestra contadores históricos de Hold y Extensión + filtros por ambos. Botón "Ver" navega a /person (titular) o /student (beneficiario)' },
   { code: InformesPermission.ACAD_POR_VENCER_EXP,         module: Module.INFORMES, section: 'Académica', name: '↳ Descargar CSV (Por Vencer)',        description: 'Botón Exportar CSV del informe Académica → Por Vencer' },
-  { code: InformesPermission.ACAD_INFOACADEMIC_EXP,  module: Module.INFORMES, section: 'Académica', name: '↳ Descargar CSV (InfoAcademic)',  description: 'Botón Exportar CSV del informe Académica → InfoAcademic User' },
-  { code: InformesPermission.ACAD_INFOACADEMIC_PDF,  module: Module.INFORMES, section: 'Académica', name: '↳ Imprimir / PDF (InfoAcademic)', description: 'Botón Imprimir / generar PDF del informe Académica → InfoAcademic User' },
 
   // -- Sección: Contratos --
   { code: InformesPermission.CONTRATOS, module: Module.INFORMES, section: 'Contratos', name: 'Informe "Contratos"', description: 'Ver el informe de Contratos (placeholder)' },
@@ -1117,15 +1098,10 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
   { code: InformesPermission.CONTRATOS_MATRICULAS_EXP, module: Module.INFORMES, section: 'Contratos', name: '↳ Descargar CSV (Matrículas)', description: 'Botón Exportar CSV del informe Contratos → Matrículas' },
   { code: InformesPermission.CONTRATOS_MATRICULAS_PDF, module: Module.INFORMES, section: 'Contratos', name: '↳ Imprimir / PDF (Matrículas)', description: 'Botón Imprimir / generar PDF del informe Contratos → Matrículas' },
 
-  // -- Sección: Planta --
-  { code: InformesPermission.PLANTA_ADVISORS,        module: Module.INFORMES, section: 'Planta', name: 'Informe "Advisors" (Planta)',        description: 'Ver el informe Planta → Advisors' },
-  { code: InformesPermission.PLANTA_ADMINISTRATIVOS, module: Module.INFORMES, section: 'Planta', name: 'Informe "Administrativos" (Planta)', description: 'Ver el informe Planta → Administrativos' },
 
   // -- Sección: Estadísticas --
   { code: InformesPermission.EST_NIVELES,      module: Module.INFORMES, section: 'Estadísticas', name: 'Informe "Niveles"',        description: 'Ver el informe Estadísticas → Niveles' },
   { code: InformesPermission.EST_NIVELES_EXP,  module: Module.INFORMES, section: 'Estadísticas', name: '↳ Descargar CSV (Niveles)', description: 'Botón Exportar CSV del informe Estadísticas → Niveles' },
-  { code: InformesPermission.EST_HORARIOS,     module: Module.INFORMES, section: 'Estadísticas', name: 'Informe "Horarios"',       description: 'Ver el informe Estadísticas → Horarios' },
-  { code: InformesPermission.EST_HORARIOS_EXP, module: Module.INFORMES, section: 'Estadísticas', name: '↳ Descargar CSV (Horarios)',description: 'Botón Exportar CSV del informe Estadísticas → Horarios' },
 
   // ========== SERVICIO MODULE ==========
   // -- Página: Welcome Session (/dashboard/servicio/welcome-session) --

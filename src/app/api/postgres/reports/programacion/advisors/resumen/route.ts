@@ -2,16 +2,13 @@ import 'server-only'
 import { handlerWithAuth, successResponse } from '@/lib/api-helpers'
 import { queryMany } from '@/lib/postgres'
 
-type TipoFiltro = 'all' | 'sesiones' | 'jumps' | 'training' | 'clubes' | 'essential' | 'welcome'
+type TipoFiltro = 'all' | 'sesiones' | 'clubes' | 'welcome'
 
 interface AdvisorRow {
   advisorNombre:  string
   advisorId:      string | null
   totalSesiones:  number
-  totalJumps:     number
-  totalTraining:  number
   totalClubes:    number
-  totalEssential: number
   totalWelcome:   number
   totalGeneral:   number
   totalInscritos: number
@@ -26,32 +23,15 @@ function safeDiv(num: number, den: number) {
 /** SQL CASE that classifies each CALENDARIO row into a report type */
 const TIPO_INFORME_EXPR = `
   CASE
-    WHEN c."nivel" = 'ESS' AND c."tipo" = 'SESSION' THEN 'essential'
     WHEN (c."nivel" = 'WELCOME'
       OR c."tipo" = 'WELCOME'
       OR c."tituloONivel" ILIKE '%WELCOME%'
       OR c."nombreEvento"  ILIKE '%WELCOME%') THEN 'welcome'
     WHEN c."tipo" = 'CLUB'
-      AND COALESCE(c."nombreEvento", c."tituloONivel",'') ILIKE 'TRAINING -%' THEN 'training'
-    WHEN c."tipo" = 'CLUB'
-      AND COALESCE(c."nombreEvento", c."tituloONivel",'') NOT ILIKE 'TRAINING -%'
       AND COALESCE(c."tituloONivel",'') NOT ILIKE '%WELCOME%'
       AND COALESCE(c."nombreEvento",'')  NOT ILIKE '%WELCOME%' THEN 'clubes'
     WHEN c."tipo" = 'SESSION'
-      AND c."nivel" IS DISTINCT FROM 'WELCOME'
-      AND c."step" IS NOT NULL
-      AND NULLIF(REGEXP_REPLACE(c."step",'[^0-9]','','g'),'') IS NOT NULL
-      AND NULLIF(REGEXP_REPLACE(c."step",'[^0-9]','','g'),'')::int > 0
-      AND NULLIF(REGEXP_REPLACE(c."step",'[^0-9]','','g'),'')::int % 5 = 0
-      THEN 'jumps'
-    WHEN c."tipo" = 'SESSION'
-      AND c."nivel" IS DISTINCT FROM 'WELCOME'
-      AND c."nivel" IS DISTINCT FROM 'ESS'
-      AND (
-        c."step" IS NULL
-        OR NULLIF(REGEXP_REPLACE(c."step",'[^0-9]','','g'),'') IS NULL
-        OR NULLIF(REGEXP_REPLACE(c."step",'[^0-9]','','g'),'')::int % 5 != 0
-      ) THEN 'sesiones'
+      AND c."nivel" IS DISTINCT FROM 'WELCOME' THEN 'sesiones'
     ELSE NULL
   END
 `
@@ -111,10 +91,7 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
       "advisorNombre",
       "advisorId",
       COUNT(*) FILTER (WHERE "tipoInforme" = 'sesiones')::int  AS "totalSesiones",
-      COUNT(*) FILTER (WHERE "tipoInforme" = 'jumps')::int     AS "totalJumps",
-      COUNT(*) FILTER (WHERE "tipoInforme" = 'training')::int  AS "totalTraining",
       COUNT(*) FILTER (WHERE "tipoInforme" = 'clubes')::int   AS "totalClubes",
-      COUNT(*) FILTER (WHERE "tipoInforme" = 'essential')::int AS "totalEssential",
       COUNT(*) FILTER (WHERE "tipoInforme" = 'welcome')::int   AS "totalWelcome",
       COUNT(*)::int                                             AS "totalGeneral",
       SUM("inscritos")::int                                     AS "totalInscritos",
@@ -130,10 +107,7 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
   // ── KPIs totales ─────────────────────────────────────────────────────────
   const kpis = {
     totalSesiones:  rows.reduce((s, r) => s + r.totalSesiones, 0),
-    totalJumps:     rows.reduce((s, r) => s + r.totalJumps, 0),
-    totalTraining:  rows.reduce((s, r) => s + r.totalTraining, 0),
     totalClubes:    rows.reduce((s, r) => s + r.totalClubes, 0),
-    totalEssential: rows.reduce((s, r) => s + r.totalEssential, 0),
     totalWelcome:   rows.reduce((s, r) => s + r.totalWelcome, 0),
     totalGeneral:   rows.reduce((s, r) => s + r.totalGeneral, 0),
     totalInscritos: rows.reduce((s, r) => s + r.totalInscritos, 0),
@@ -150,20 +124,14 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
     name:      r.advisorNombre.length > 18 ? `${r.advisorNombre.slice(0, 17)}…` : r.advisorNombre,
     fullName:  r.advisorNombre,
     sesiones:  r.totalSesiones,
-    jumps:     r.totalJumps,
-    training:  r.totalTraining,
     clubes:    r.totalClubes,
-    essential: r.totalEssential,
     welcome:   r.totalWelcome,
   }))
 
   // Donut totals by type (global or per advisor if filtered)
   const donutByType = [
     { name: 'Sesiones',  value: kpis.totalSesiones  },
-    { name: 'Jumps',     value: kpis.totalJumps     },
-    { name: 'Training',  value: kpis.totalTraining  },
     { name: 'Talleres',   value: kpis.totalClubes    },
-    { name: 'Essential', value: kpis.totalEssential },
     { name: 'Welcome',   value: kpis.totalWelcome   },
   ].filter(d => d.value > 0)
 
@@ -172,7 +140,6 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
   if (advisorId) {
     // Build params for detail query: same fecha range + advisorId, reusing $1/$2/$3(tz)
     const detailParams: any[] = [fechaInicio, fechaFin, tz, advisorId]
-    let didx = 5
     const detailType = tipoFiltro !== 'all' ? `AND (${TIPO_INFORME_EXPR}) = '${tipoFiltro}'` : ''
 
     const detailSql = `

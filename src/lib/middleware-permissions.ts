@@ -299,34 +299,21 @@ export const ROUTE_PERMISSIONS: Record<string, Permission[]> = {
 
   // Informes — rutas específicas por grupo
   // Nivel 3 — cada reporte con su permiso específico (nieto)
-  '/dashboard/informes/asistencia/sesiones-clubes': ['INFORMES.ASISTENCIA.SESIONES' as Permission],
   '/dashboard/informes/asistencia/clubes': ['INFORMES.ASISTENCIA.CLUBES' as Permission],
-  '/dashboard/informes/asistencia/complementarias': ['INFORMES.ASISTENCIA.COMPLEMENTARIAS' as Permission],
-  '/dashboard/informes/asistencia/welcome-session': ['INFORMES.ASISTENCIA.WELCOME' as Permission],
-  '/dashboard/informes/asistencia/x-pais': ['INFORMES.ASISTENCIA.XPAIS' as Permission],
   '/dashboard/informes/sesiones/calendario-sesiones-jumps': ['INFORMES.PROGRAMACION.SESIONES_JUMPS' as Permission],
   '/dashboard/informes/sesiones/calendario-training-clubs': ['INFORMES.PROGRAMACION.TRAINING_CLUBS' as Permission],
   '/dashboard/informes/sesiones/calendario-welcome':        ['INFORMES.PROGRAMACION.WELCOME' as Permission],
   '/dashboard/informes/advisors/sesiones': ['INFORMES.ADVISORS.SESIONES' as Permission],
-  '/dashboard/informes/advisors/jumps': ['INFORMES.ADVISORS.JUMPS' as Permission],
-  '/dashboard/informes/advisors/training': ['INFORMES.ADVISORS.TRAINING' as Permission],
   '/dashboard/informes/advisors/clubes': ['INFORMES.ADVISORS.CLUBES' as Permission],
   '/dashboard/informes/advisors/welcome':   ['INFORMES.ADVISORS.WELCOME' as Permission],
-  '/dashboard/informes/advisors/essential': ['INFORMES.ADVISORS.ESSENTIAL' as Permission],
   '/dashboard/informes/advisors/resumen': ['INFORMES.ADVISORS.RESUMEN' as Permission],
   '/dashboard/informes/academica/horas-advisor': ['INFORMES.ACADEMICA.HORAS_ADVISOR' as Permission],
   '/dashboard/informes/academica/hold-vigencias': ['INFORMES.ACADEMICA.HOLD_VIGENCIAS' as Permission],
   '/dashboard/informes/academica/x-niveles': ['INFORMES.ACADEMICA.X_NIVELES' as Permission],
-  '/dashboard/informes/academica/conciliacion-steps': ['INFORMES.ACADEMICA.CONCILIACION_STEPS' as Permission],
   '/dashboard/informes/academica/por-vencer': ['INFORMES.ACADEMICA.POR_VENCER' as Permission],
   '/dashboard/informes/usuarios': ['INFORMES.USUARIOS' as Permission],
-  '/dashboard/informes/infoacademic-user': ['INFORMES.ACADEMICA.INFOACADEMIC' as Permission],
-  '/dashboard/informes/contratos': ['INFORMES.CONTRATOS' as Permission],
   '/dashboard/informes/contratos/matriculas': ['INFORMES.CONTRATOS.MATRICULAS' as Permission],
-  '/dashboard/informes/planta/advisors': ['INFORMES.PLANTA.ADVISORS' as Permission],
-  '/dashboard/informes/planta/administrativos': ['INFORMES.PLANTA.ADMINISTRATIVOS' as Permission],
   '/dashboard/informes/estadisticas':          ['INFORMES.ESTADISTICAS.NIVELES' as Permission],
-  '/dashboard/informes/estadisticas/horarios': ['INFORMES.ESTADISTICAS.HORARIOS' as Permission],
 
   // Mantenimiento - Migrar Contrato
   '/admin/importar-contrato-pdf': [
@@ -512,7 +499,6 @@ export const GENERIC_ROUTE_ACCESS: Record<string, Permission[]> = {
     'INFORMES.ADVISORS' as Permission,
     'INFORMES.USUARIOS' as Permission,
     'INFORMES.CONTRATOS' as Permission,
-    'INFORMES.PLANTA' as Permission,
     'INFORMES.ESTADISTICAS' as Permission,
   ],
 };

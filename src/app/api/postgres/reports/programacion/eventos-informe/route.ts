@@ -16,7 +16,7 @@ interface EventRow {
   capacidad: number
   inscritos: number
   asistentes: number
-  tipoDerivado: string   // SESSION | JUMP | TRAINING | CLUB | WELCOME
+  tipoDerivado: string   // SESSION | CLUB | WELCOME
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -27,12 +27,12 @@ function safeDiv(num: number, den: number) {
 
 function buildTypeCondition(reportType: string): string {
   switch (reportType) {
-    case 'sessions-jumps':
+    case 'sessions':
       return `(c."tipo" = 'SESSION'
         AND c."nivel" IS DISTINCT FROM 'WELCOME'
         AND COALESCE(c."tituloONivel",'') NOT ILIKE '%WELCOME%'
         AND COALESCE(c."nombreEvento",'') NOT ILIKE '%WELCOME%')`
-    case 'training-clubs':
+    case 'clubs':
       return `(c."tipo" = 'CLUB'
         AND COALESCE(c."tituloONivel",'') NOT ILIKE '%WELCOME%'
         AND COALESCE(c."nombreEvento",'') NOT ILIKE '%WELCOME%')`
@@ -55,16 +55,7 @@ function derivedTypeExpr(): string {
         OR c."tipo"  = 'WELCOME'
         THEN 'WELCOME'
       WHEN c."tipo" = 'CLUB'
-        AND COALESCE(c."nombreEvento", c."tituloONivel", '') ILIKE 'TRAINING -%'
-        THEN 'TRAINING'
-      WHEN c."tipo" = 'CLUB'
         THEN 'CLUB'
-      WHEN c."tipo" = 'SESSION'
-        AND c."step" IS NOT NULL
-        AND NULLIF(REGEXP_REPLACE(c."step", '[^0-9]', '', 'g'), '') IS NOT NULL
-        AND NULLIF(REGEXP_REPLACE(c."step", '[^0-9]', '', 'g'), '')::int > 0
-        AND NULLIF(REGEXP_REPLACE(c."step", '[^0-9]', '', 'g'), '')::int % 5 = 0
-        THEN 'JUMP'
       ELSE 'SESSION'
     END
   `
@@ -141,7 +132,7 @@ function buildTimeSeries(rows: EventRow[]) {
 // ── Route ────────────────────────────────────────────────────────────────────
 export const GET = handlerWithAuth(async (req, _ctx, _session) => {
   const { searchParams } = new URL(req.url)
-  const reportType    = searchParams.get('reportType') ?? 'sessions-jumps'
+  const reportType    = searchParams.get('reportType') ?? 'sessions'
   const fechaInicio   = searchParams.get('fechaInicio') ?? `${new Date().getFullYear()}-01-01`
   const fechaFin      = searchParams.get('fechaFin')    ?? new Date().toISOString().substring(0, 10)
   const nivel         = searchParams.get('nivel')         ?? ''
@@ -225,7 +216,7 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
   }
 
   // ── Charts ────────────────────────────────────────────────────────────────
-  const charts: Record<string, unknown> = {
+  const charts = {
     eventosPorTipo:        groupBy(rows, r => r.tipoDerivado),
     clubsPorTipo:          buildClubsPorTipo(rows),
     eventosPorNivel:       groupBy(rows, r => r.nivel || 'Sin nivel'),
@@ -233,38 +224,6 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
     asistenciaVsInscritos: buildTimeSeries(rows),
     rankingAdvisors:       groupBy(rows, r => r.advisorNombre),
     heatmapDiaHora:        buildHeatmap(rows),
-  }
-
-  // Split SESSION vs JUMP for sessions-jumps report
-  if (reportType === 'sessions-jumps') {
-    const sRows = rows.filter(r => r.tipoDerivado === 'SESSION')
-    const jRows = rows.filter(r => r.tipoDerivado === 'JUMP')
-    charts.sessionsPorNivel        = groupBy(sRows, r => r.nivel || 'Sin nivel')
-    charts.sessionsPorHora         = buildHoraChart(sRows)
-    charts.sesionesAsistencia      = buildTimeSeries(sRows)
-    charts.jumpsPorNivel           = groupBy(jRows, r => r.nivel || 'Sin nivel')
-    charts.jumpsPorHora            = buildHoraChart(jRows)
-    charts.jumpsAsistencia         = buildTimeSeries(jRows)
-    charts.rankingAdvisorsSesiones = groupBy(sRows, r => r.advisorNombre)
-    charts.rankingAdvisorsJumps    = groupBy(jRows, r => r.advisorNombre)
-    charts.heatmapSesiones         = buildHeatmap(sRows)
-    charts.heatmapJumps            = buildHeatmap(jRows)
-  }
-
-  // Split TRAINING vs CLUB for training-clubs report
-  if (reportType === 'training-clubs') {
-    const tRows = rows.filter(r => r.tipoDerivado === 'TRAINING')
-    const cRows = rows.filter(r => r.tipoDerivado === 'CLUB')
-    charts.trainingPorNivel        = groupBy(tRows, r => r.nivel || 'Sin nivel')
-    charts.trainingPorHora         = buildHoraChart(tRows)
-    charts.trainingAsistencia      = buildTimeSeries(tRows)
-    charts.clubesPorNivel          = groupBy(cRows, r => r.nivel || 'Sin nivel')
-    charts.clubesPorHora           = buildHoraChart(cRows)
-    charts.clubesAsistencia        = buildTimeSeries(cRows)
-    charts.rankingAdvisorsTraining = groupBy(tRows, r => r.advisorNombre)
-    charts.rankingAdvisorsClub     = groupBy(cRows, r => r.advisorNombre)
-    charts.heatmapTraining         = buildHeatmap(tRows)
-    charts.heatmapClub             = buildHeatmap(cRows)
   }
 
   // ── Table ─────────────────────────────────────────────────────────────────

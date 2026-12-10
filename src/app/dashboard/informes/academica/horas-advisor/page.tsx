@@ -18,11 +18,8 @@ interface HorasRow {
   numeroId: string | null
   activo: boolean
   sesiones: number
-  jumps: number
-  training: number
   clubes: number
   welcome: number
-  essential: number
   otros: number
   conducted: number
   suspended: number
@@ -31,8 +28,7 @@ interface HorasRow {
 }
 
 interface Totals {
-  sesiones: number; jumps: number; training: number; clubes: number
-  welcome: number; essential: number; otros: number
+  sesiones: number; clubes: number; welcome: number; otros: number
   conducted: number; suspended: number; cancelled: number; total: number
   advisorsActivos: number; advisorsConActividad: number; advisorsInactivosConActividad: number
 }
@@ -63,22 +59,16 @@ const STATE_LABELS: Record<string, string> = {
 
 const TYPE_COLORS: Record<string, string> = {
   sesiones:  '#3b82f6',
-  jumps:     '#ef4444',
-  training:  '#f97316',
   clubes:    '#22c55e',
   welcome:   '#a855f7',
-  essential: '#0ea5e9',
   otros:     '#9ca3af',
 }
 
 const TIPO_OPTIONS: { value: string; label: string }[] = [
   { value: 'all',       label: 'Todos los tipos' },
   { value: 'sesiones',  label: 'Sesiones' },
-  { value: 'jumps',     label: 'Jumps' },
-  { value: 'training',  label: 'Training' },
   { value: 'clubes',    label: 'Talleres' },
   { value: 'welcome',   label: 'Welcome' },
-  { value: 'essential', label: 'Essential (ESS)' },
   { value: 'otros',     label: 'Otros' },
 ]
 
@@ -182,11 +172,8 @@ export default function HorasAdvisorPage() {
         { header: 'País',       accessor: r => r.plataforma ?? '' },
         { header: 'Activo',     accessor: r => (r.activo ? 'Sí' : 'No') },
         { header: 'Sesiones',   accessor: r => r.sesiones },
-        { header: 'Jumps',      accessor: r => r.jumps },
-        { header: 'Training',   accessor: r => r.training },
         { header: 'Talleres',     accessor: r => r.clubes },
         { header: 'Welcome',    accessor: r => r.welcome },
-        { header: 'Essential',  accessor: r => r.essential },
         { header: 'Otros',      accessor: r => r.otros },
         { header: 'Conducted',  accessor: r => r.conducted },
         { header: 'Suspendidas',  accessor: r => r.suspended },
@@ -394,7 +381,7 @@ export default function HorasAdvisorPage() {
               <table className="w-full text-sm whitespace-nowrap">
                 <thead className="bg-gray-50 border-b border-gray-200 sticky top-0">
                   <tr>
-                    {['#', 'Advisor', 'NumeroId', 'Sesiones', 'Jumps', 'Training', 'Talleres', 'Welcome', 'Essential', 'Otros', 'Conducted', 'Suspendidas', 'Canceladas', 'Total'].map(h => (
+                    {['#', 'Advisor', 'NumeroId', 'Sesiones', 'Talleres', 'Welcome', 'Otros', 'Conducted', 'Suspendidas', 'Canceladas', 'Total'].map(h => (
                       <th key={h} className="px-3 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wide">{h}</th>
                     ))}
                   </tr>
@@ -409,11 +396,8 @@ export default function HorasAdvisorPage() {
                       </td>
                       <td className="px-3 py-2.5 text-gray-600 font-mono text-xs">{row.numeroId ?? '—'}</td>
                       <td className="px-3 py-2.5 text-center text-blue-700">{row.sesiones}</td>
-                      <td className="px-3 py-2.5 text-center text-red-600">{row.jumps}</td>
-                      <td className="px-3 py-2.5 text-center text-orange-600">{row.training}</td>
                       <td className="px-3 py-2.5 text-center text-green-700">{row.clubes}</td>
                       <td className="px-3 py-2.5 text-center text-purple-600">{row.welcome}</td>
-                      <td className="px-3 py-2.5 text-center text-sky-600">{row.essential}</td>
                       <td className="px-3 py-2.5 text-center text-gray-500">{row.otros}</td>
                       <td className="px-3 py-2.5 text-center font-semibold text-green-700">{row.conducted}</td>
                       <td className="px-3 py-2.5 text-center text-amber-700">{row.suspended}</td>
@@ -426,11 +410,8 @@ export default function HorasAdvisorPage() {
                   <tr className="font-semibold text-gray-900">
                     <td className="px-3 py-3" colSpan={3}>Totales</td>
                     <td className="px-3 py-3 text-center text-blue-700">{totals?.sesiones ?? 0}</td>
-                    <td className="px-3 py-3 text-center text-red-600">{totals?.jumps ?? 0}</td>
-                    <td className="px-3 py-3 text-center text-orange-600">{totals?.training ?? 0}</td>
                     <td className="px-3 py-3 text-center text-green-700">{totals?.clubes ?? 0}</td>
                     <td className="px-3 py-3 text-center text-purple-600">{totals?.welcome ?? 0}</td>
-                    <td className="px-3 py-3 text-center text-sky-600">{totals?.essential ?? 0}</td>
                     <td className="px-3 py-3 text-center text-gray-500">{totals?.otros ?? 0}</td>
                     <td className="px-3 py-3 text-center text-green-700">{totals?.conducted ?? 0}</td>
                     <td className="px-3 py-3 text-center text-amber-700">{totals?.suspended ?? 0}</td>

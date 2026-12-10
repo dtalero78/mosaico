@@ -2,7 +2,7 @@ import 'server-only'
 import { handlerWithAuth, successResponse } from '@/lib/api-helpers'
 import { queryMany } from '@/lib/postgres'
 
-export type AdvisorReportType = 'sesiones' | 'jumps' | 'training' | 'clubes' | 'welcome' | 'essential'
+export type AdvisorReportType = 'sesiones' | 'clubes' | 'welcome'
 
 interface SessionRow {
   _id: string
@@ -64,26 +64,9 @@ function buildTypeCondition(reportType: AdvisorReportType): string {
       return `c."tipo" = 'SESSION'
         AND c."nivel" IS DISTINCT FROM 'WELCOME'
         AND COALESCE(c."tituloONivel",'') NOT ILIKE '%WELCOME%'
-        AND COALESCE(c."nombreEvento",'')  NOT ILIKE '%WELCOME%'
-        AND (
-          c."step" IS NULL
-          OR NULLIF(REGEXP_REPLACE(c."step",'[^0-9]','','g'),'') IS NULL
-          OR NULLIF(REGEXP_REPLACE(c."step",'[^0-9]','','g'),'')::int % 5 != 0
-        )`
-    case 'jumps':
-      return `c."tipo" = 'SESSION'
-        AND c."nivel" IS DISTINCT FROM 'WELCOME'
-        AND COALESCE(c."tituloONivel",'') NOT ILIKE '%WELCOME%'
-        AND c."step" IS NOT NULL
-        AND NULLIF(REGEXP_REPLACE(c."step",'[^0-9]','','g'),'') IS NOT NULL
-        AND NULLIF(REGEXP_REPLACE(c."step",'[^0-9]','','g'),'')::int > 0
-        AND NULLIF(REGEXP_REPLACE(c."step",'[^0-9]','','g'),'')::int % 5 = 0`
-    case 'training':
-      return `c."tipo" = 'CLUB'
-        AND COALESCE(c."nombreEvento", c."tituloONivel",'') ILIKE 'TRAINING -%'`
+        AND COALESCE(c."nombreEvento",'')  NOT ILIKE '%WELCOME%'`
     case 'clubes':
       return `c."tipo" = 'CLUB'
-        AND COALESCE(c."nombreEvento", c."tituloONivel",'') NOT ILIKE 'TRAINING -%'
         AND COALESCE(c."tituloONivel",'') NOT ILIKE '%WELCOME%'
         AND COALESCE(c."nombreEvento",'')  NOT ILIKE '%WELCOME%'`
     case 'welcome':
@@ -91,8 +74,6 @@ function buildTypeCondition(reportType: AdvisorReportType): string {
         OR c."tituloONivel" ILIKE '%WELCOME%'
         OR c."nombreEvento" ILIKE '%WELCOME%'
         OR c."tipo" = 'WELCOME')`
-    case 'essential':
-      return `c."tipo" = 'SESSION' AND c."nivel" = 'ESS'`
     default:
       return 'false'
   }
@@ -121,7 +102,7 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
   // For clubes: filter by extracted club type
   if (tipoClub && reportType === 'clubes') {
     extraWhere.push(`COALESCE(c."nombreEvento", c."tituloONivel",'') ILIKE $${idx++}`)
-    params.push(`${tipoClub} -%`)
+    params.push(`${tipoClub}%`)
   }
 
   const whereExtra = extraWhere.length ? `AND ${extraWhere.join(' AND ')}` : ''

@@ -160,28 +160,21 @@ const getNavigation = (userEmail: string, userRole: string) => [
     children: [
       {
         name: 'Asistencia', isSubmenu: true, children: [
-          { name: 'Sesiones', href: '/dashboard/informes/asistencia/sesiones-clubes', newTab: true },
           { name: 'Talleres', href: '/dashboard/informes/asistencia/clubes', newTab: true },
-          { name: 'Actividades Complementarias', href: '/dashboard/informes/asistencia/complementarias', newTab: true },
-          { name: 'Welcome Session', href: '/dashboard/informes/asistencia/welcome-session', newTab: true },
-          { name: 'X País', href: '/dashboard/informes/asistencia/x-pais', newTab: true },
         ]
       },
       {
         name: 'Programación', isSubmenu: true, children: [
-          { name: 'Sesiones - Jumps',  href: '/dashboard/informes/sesiones/calendario-sesiones-jumps', newTab: true },
-          { name: 'Training - Talleres',  href: '/dashboard/informes/sesiones/calendario-training-clubs', newTab: true },
+          { name: 'Sesiones',  href: '/dashboard/informes/sesiones/calendario-sesiones-jumps', newTab: true },
+          { name: 'Talleres',  href: '/dashboard/informes/sesiones/calendario-training-clubs', newTab: true },
           { name: 'Welcome',           href: '/dashboard/informes/sesiones/calendario-welcome',        newTab: true },
         ]
       },
       {
         name: 'Guías', isSubmenu: true, children: [
           { name: 'Sesiones', href: '/dashboard/informes/advisors/sesiones', newTab: true },
-          { name: 'Jumps', href: '/dashboard/informes/advisors/jumps', newTab: true },
-          { name: 'Training', href: '/dashboard/informes/advisors/training', newTab: true },
           { name: 'Talleres', href: '/dashboard/informes/advisors/clubes', newTab: true },
           { name: 'Welcome',   href: '/dashboard/informes/advisors/welcome',    newTab: true },
-          { name: 'Essential', href: '/dashboard/informes/advisors/essential',  newTab: true },
           { name: 'Resumen',   href: '/dashboard/informes/advisors/resumen',    newTab: true },
         ]
       },
@@ -189,11 +182,9 @@ const getNavigation = (userEmail: string, userRole: string) => [
         name: 'Académica', isSubmenu: true, children: [
           { name: 'Horas Guía', href: '/dashboard/informes/academica/horas-advisor', newTab: true },
           { name: 'Hold & Vigencias', href: '/dashboard/informes/academica/hold-vigencias', newTab: true },
-          { name: 'Conciliación Steps', href: '/dashboard/informes/academica/conciliacion-steps', newTab: true },
           { name: 'Por Vencer', href: '/dashboard/informes/academica/por-vencer', newTab: true },
           { name: 'X Niveles', href: '/dashboard/informes/academica/x-niveles', newTab: true },
           { name: 'Usuarios', href: '/dashboard/informes/usuarios', newTab: true },
-          { name: 'InfoAcademic User', href: '/dashboard/informes/infoacademic-user', newTab: true },
         ]
       },
       {
@@ -202,15 +193,8 @@ const getNavigation = (userEmail: string, userRole: string) => [
         ]
       },
       {
-        name: 'Planta', isSubmenu: true, children: [
-          { name: 'Guías', href: '/dashboard/informes/planta/advisors', newTab: true },
-          { name: 'Administrativos', href: '/dashboard/informes/planta/administrativos', newTab: true },
-        ]
-      },
-      {
         name: 'Estadísticas', isSubmenu: true, children: [
           { name: 'Niveles',  href: '/dashboard/informes/estadisticas',         newTab: true },
-          { name: 'Horarios', href: '/dashboard/informes/estadisticas/horarios', newTab: true },
         ]
       },
       // Nota: las áreas Administración/Gerencia/Servicio/Recaudo/Comercial/Sistema
@@ -401,34 +385,21 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       AcademicoPermission.ADVISOR_VER_ENLACE,
     ],
     // Nivel 3 — cada reporte con su permiso específico (nieto)
-    '/dashboard/informes/asistencia/sesiones-clubes': [InformesPermission.ASIS_SESIONES],
     '/dashboard/informes/asistencia/clubes': [InformesPermission.ASIS_CLUBES],
-    '/dashboard/informes/asistencia/complementarias': [InformesPermission.ASIS_COMPLEMENTARIAS],
-    '/dashboard/informes/asistencia/welcome-session': [InformesPermission.ASIS_WELCOME],
-    '/dashboard/informes/asistencia/x-pais': [InformesPermission.ASIS_XPAIS],
     '/dashboard/informes/sesiones/calendario-sesiones-jumps': [InformesPermission.PROG_SESIONES_JUMPS],
     '/dashboard/informes/sesiones/calendario-training-clubs': [InformesPermission.PROG_TRAINING_CLUBS],
     '/dashboard/informes/sesiones/calendario-welcome':        [InformesPermission.PROG_WELCOME],
     '/dashboard/informes/advisors/sesiones': [InformesPermission.ADV_SESIONES],
-    '/dashboard/informes/advisors/jumps': [InformesPermission.ADV_JUMPS],
-    '/dashboard/informes/advisors/training': [InformesPermission.ADV_TRAINING],
     '/dashboard/informes/advisors/clubes': [InformesPermission.ADV_CLUBES],
     '/dashboard/informes/advisors/welcome':   [InformesPermission.ADV_WELCOME],
-    '/dashboard/informes/advisors/essential': [InformesPermission.ADV_ESSENTIAL],
     '/dashboard/informes/advisors/resumen':   [InformesPermission.ADV_RESUMEN],
     '/dashboard/informes/academica/horas-advisor': [InformesPermission.ACAD_HORAS_ADVISOR],
     '/dashboard/informes/academica/hold-vigencias': [InformesPermission.ACAD_HOLD_VIGENCIAS],
     '/dashboard/informes/academica/x-niveles': [InformesPermission.ACAD_X_NIVELES],
-    '/dashboard/informes/academica/conciliacion-steps': [InformesPermission.ACAD_CONCILIACION_STEPS],
     '/dashboard/informes/academica/por-vencer': [InformesPermission.ACAD_POR_VENCER],
     '/dashboard/informes/usuarios':           [InformesPermission.USUARIOS],
-    '/dashboard/informes/infoacademic-user':  [InformesPermission.ACAD_INFOACADEMIC],
-    '/dashboard/informes/contratos':          [InformesPermission.CONTRATOS],
     '/dashboard/informes/contratos/matriculas': [InformesPermission.CONTRATOS_MATRICULAS],
-    '/dashboard/informes/planta/advisors': [InformesPermission.PLANTA_ADVISORS],
-    '/dashboard/informes/planta/administrativos': [InformesPermission.PLANTA_ADMINISTRATIVOS],
     '/dashboard/informes/estadisticas':         [InformesPermission.EST_NIVELES],
-    '/dashboard/informes/estadisticas/horarios': [InformesPermission.EST_HORARIOS],
 
     // Servicio
     '/dashboard/servicio/welcome-session': [

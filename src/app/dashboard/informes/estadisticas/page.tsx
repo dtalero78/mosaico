@@ -15,10 +15,8 @@ interface ClubesRow { tipo_club: string; total: number }
 interface NivelesResponse {
   sesionesPorNivel: NivelRow[]
   sesionesPorDia:   DiaRow[]
-  jumpsPorNivel:    NivelRow[]
   clubesPorTipo:    ClubesRow[]
   sesionesSemana:   NivelRow[]
-  jumpsSemana:      NivelRow[]
   clubesSemana:     ClubesRow[]
   weekStart: string
   weekEnd:   string
@@ -138,23 +136,16 @@ export default function NivelesPage() {
   const totalDia  = diaChart.reduce((s, d) => s + d.total, 0)
   const diaPico   = [...diaChart].sort((a,b) => b.total - a.total)[0]
 
-  const jumps      = sortNiveles(data?.jumpsPorNivel ?? [])
-  const maxJumps   = Math.max(...jumps.map(r => r.total), 1)
-  const totalJumps = jumps.reduce((s, r) => s + r.total, 0)
-
   const clubes      = data?.clubesPorTipo ?? []
   const totalClubes = clubes.reduce((s, r) => s + r.total, 0)
   const clubePico   = [...clubes].sort((a,b) => b.total - a.total)[0]
 
   // Semana
   const sesSemana   = sortNiveles(data?.sesionesSemana ?? [])
-  const jumpsSemana = sortNiveles(data?.jumpsSemana    ?? [])
   const clubsSemana = data?.clubesSemana ?? []
   const totalSesSem  = sesSemana.reduce((s,r)  => s + r.total, 0)
-  const totalJumpSem = jumpsSemana.reduce((s,r) => s + r.total, 0)
   const totalClubSem = clubsSemana.reduce((s,r) => s + r.total, 0)
   const maxSesSem    = Math.max(...sesSemana.map(r => r.total),   1)
-  const maxJumpSem   = Math.max(...jumpsSemana.map(r => r.total), 1)
   const maxClubSem   = Math.max(...clubsSemana.map(r => r.total), 1)
 
   // ── CSV ───────────────────────────────────────────────────────────────
@@ -166,10 +157,8 @@ export default function NivelesPage() {
     ]
     sesiones.forEach(r     => rows.push({ seccion: 'Sesiones por Nivel',  label: r.nivel,     valor: r.total }))
     diaChart.forEach(r     => rows.push({ seccion: 'Sesiones por Día',    label: r.dia,        valor: r.total }))
-    jumps.forEach(r        => rows.push({ seccion: 'Jumps por Nivel',     label: r.nivel,     valor: r.total }))
     clubes.forEach(r       => rows.push({ seccion: 'Talleres por Tipo',     label: r.tipo_club,  valor: r.total }))
     sesSemana.forEach(r    => rows.push({ seccion: 'Sesiones (semana)',   label: r.nivel,     valor: r.total }))
-    jumpsSemana.forEach(r  => rows.push({ seccion: 'Jumps (semana)',      label: r.nivel,     valor: r.total }))
     clubsSemana.forEach(r  => rows.push({ seccion: 'Talleres (semana)',     label: r.tipo_club,  valor: r.total }))
     exportToExcel(rows, [
       { header: 'Sección',         accessor: r => r.seccion },
@@ -187,7 +176,7 @@ export default function NivelesPage() {
         <div>
           <h1 className="text-xl font-bold text-gray-900">Agendamientos por Nivel</h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            Sesiones, Jumps y Talleres agendados por nivel en el período seleccionado
+            Sesiones y Talleres agendados por nivel en el período seleccionado
           </p>
         </div>
 
@@ -289,8 +278,8 @@ export default function NivelesPage() {
           )}
         </div>
 
-        {/* ── 2-col: Por Día + Jumps ── */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        {/* ── Por Día ── */}
+        <div>
 
           {/* Sesiones por día */}
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
@@ -318,33 +307,6 @@ export default function NivelesPage() {
             )}
           </div>
 
-          {/* Jumps por nivel */}
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
-            <h3 className="text-sm font-bold text-gray-500 uppercase tracking-wide mb-1">Jumps por Nivel</h3>
-            <p className="text-xs text-gray-400 mb-5">Sesiones de step múltiplo de 5 por nivel</p>
-            {loading
-              ? <div className="h-52 flex items-center justify-center text-sm text-gray-400 animate-pulse">Cargando...</div>
-              : jumps.length === 0
-                ? <div className="h-52 flex items-center justify-center text-sm text-gray-400">Sin datos</div>
-                : (
-                  <div className="space-y-3">
-                    {jumps.map((row, i) => (
-                      <HBar key={row.nivel} label={row.nivel} total={row.total} max={maxJumps}
-                        color={colOf(i)}
-                        pct={totalJumps > 0 ? ((row.total / totalJumps) * 100).toFixed(1) : '0'} />
-                    ))}
-                  </div>
-                )
-            }
-            {!loading && jumps[0] && (
-              <div className="mt-4 flex justify-center">
-                <span className="inline-flex items-center gap-1.5 bg-violet-50 text-violet-700 text-xs font-medium px-3 py-1 rounded-full">
-                  <span className="w-1.5 h-1.5 rounded-full bg-violet-600" />
-                  Nivel pico Jumps: {[...jumps].sort((a,b) => b.total - a.total)[0].nivel} · {[...jumps].sort((a,b) => b.total - a.total)[0].total.toLocaleString()}
-                </span>
-              </div>
-            )}
-          </div>
         </div>
 
         {/* ── Clubes por tipo ── */}
@@ -395,14 +357,13 @@ export default function NivelesPage() {
             </div>
             <div className="flex gap-4 text-xs text-gray-500">
               <span><span className="font-bold text-blue-600">{totalSesSem.toLocaleString()}</span> sesiones</span>
-              <span><span className="font-bold text-purple-600">{totalJumpSem.toLocaleString()}</span> jumps</span>
               <span><span className="font-bold text-emerald-600">{totalClubSem.toLocaleString()}</span> talleres</span>
             </div>
           </div>
           {loading
             ? <div className="h-32 flex items-center justify-center text-sm text-gray-400 animate-pulse">Cargando...</div>
             : (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                   <p className="text-xs font-semibold text-blue-600 uppercase mb-3">Sesiones por Nivel</p>
                   <div className="space-y-2">
@@ -412,19 +373,6 @@ export default function NivelesPage() {
                           <HBar key={row.nivel} label={row.nivel} total={row.total} max={maxSesSem}
                             color={colOf(i)}
                             pct={totalSesSem > 0 ? ((row.total / totalSesSem) * 100).toFixed(0) : '0'} />
-                        ))
-                    }
-                  </div>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-purple-600 uppercase mb-3">Jumps por Nivel</p>
-                  <div className="space-y-2">
-                    {jumpsSemana.length === 0
-                      ? <p className="text-xs text-gray-400">Sin jumps esta semana</p>
-                      : jumpsSemana.map((row, i) => (
-                          <HBar key={row.nivel} label={row.nivel} total={row.total} max={maxJumpSem}
-                            color={colOf(i)}
-                            pct={totalJumpSem > 0 ? ((row.total / totalJumpSem) * 100).toFixed(0) : '0'} />
                         ))
                     }
                   </div>
