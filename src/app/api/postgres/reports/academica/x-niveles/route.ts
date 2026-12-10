@@ -3,129 +3,114 @@ import { handlerWithAuth, successResponse } from '@/lib/api-helpers'
 import { requirePermission } from '@/lib/api-permissions'
 import { query } from '@/lib/postgres'
 import { InformesPermission } from '@/types/permissions'
+import { ordenTipoCurso } from '@/lib/cursos-campaign'
 
 /**
- * GET /api/postgres/reports/academica/x-niveles?nivel&startDate&endDate
+ * GET /api/postgres/reports/academica/x-niveles?curso&nivel&step&startDate&endDate
  *
- * Listado de usuarios ACTIVOS en ACADEMICA por nivel (estadoInactivo IS NOT TRUE).
- * Columnas: nombre, id (numeroId), correo, nivel, step. Conteo total + desglose por nivel.
+ * Usuarios ACTIVOS en ACADEMICA por curso → módulo (`nivel`) → lección (`step`).
+ * El mismo nombre de módulo existe en varios cursos, así que el módulo solo se
+ * filtra dentro de un curso y la lección dentro de un módulo.
  *
- * Filtros:
- *   - nivel: código exacto (BN1, BN2, …, DONE) o vacío/'todos' = todos.
- *   - startDate/endDate (opcionales): rango por fecha de contrato
- *     (COALESCE fechaContrato, _createdDate). Vacíos = sin filtro de fecha.
- *
+ * startDate/endDate (opcionales): rango por fecha de contrato.
  * Gateado por INFORMES.ACADEMICA.X_NIVELES (SUPER_ADMIN/ADMIN bypass).
  */
 
-const CDATE = `COALESCE("fechaContrato", ("_createdDate" AT TIME ZONE 'America/Bogota')::date)`
+const CDATE = `COALESCE(a."fechaContrato", (a."_createdDate" AT TIME ZONE 'America/Santiago')::date)`
 const MAX_ROWS = 8000
 
-// Orden pedagógico para el dropdown/chips de nivel (los no listados —ESS,
-// WELCOME, DONE— van al final). Steps se ordenan numéricamente (0→50).
-const NIVEL_ORDER = ['BN1', 'BN2', 'BN3', 'P1', 'P2', 'P3', 'F1', 'F2', 'F3', 'MASTER', 'IELTS', 'B2FIRST', 'TOEFL', 'WELCOME', 'ESS', 'DONE']
-const nivelRank = (n: string) => { const i = NIVEL_ORDER.indexOf(n); return i >= 0 ? i : 999 }
+// "Lección 06" y "Leccion 06" son la misma lección.
+const sinTilde = (col: string) => `TRANSLATE(${col}, 'óÓ', 'oO')`
+const CURSO = `COALESCE(NULLIF(TRIM(a."curso"), ''), 'Sin curso')`
 
-// Niveles de examen internacional que SIEMPRE deben ofrecerse en el dropdown/chips
-// aunque no tengan usuarios activos (para poder filtrarlos). Step canónico: 47/48/49.
-const ALWAYS_SHOW_NIVELES = ['IELTS', 'B2FIRST', 'TOEFL']
+const ACTIVOS = `
+  a."nivel" IS NOT NULL AND TRIM(a."nivel") <> ''
+  AND a."estadoInactivo" IS NOT TRUE
+  AND NOT EXISTS (
+    SELECT 1 FROM "PEOPLE" pp
+    WHERE pp."numeroId" = a."numeroId"
+      AND COALESCE(pp."contrato",'') LIKE 'PRB-%'
+  )`
 
-// Steps CANÓNICOS del currículo por nivel (no de los datos, que pueden traer
-// registros sucios — ej. P2 con "Step 26", que en realidad es de P3).
-// Niveles principales = 5 steps consecutivos: BN1=1–5, BN2=6–10, … F3=41–45.
-const MAIN_LEVELS = ['BN1', 'BN2', 'BN3', 'P1', 'P2', 'P3', 'F1', 'F2', 'F3']
-const SPECIAL_STEPS: Record<string, string[]> = {
-  WELCOME: ['WELCOME'], ESS: ['Step 0'],
-  MASTER: ['Step 46'], IELTS: ['Step 47'], B2FIRST: ['Step 48'], TOEFL: ['Step 49'], DONE: ['Step 50'],
-}
-function canonicalSteps(nivel: string): string[] {
-  const mi = MAIN_LEVELS.indexOf(nivel)
-  if (mi >= 0) { const start = 1 + mi * 5; return Array.from({ length: 5 }, (_, k) => `Step ${start + k}`) }
-  return SPECIAL_STEPS[nivel] ?? []
-}
+const numero = (s: string) => parseInt(s.replace(/[^0-9]/g, ''), 10) || 0
 
 export const GET = handlerWithAuth(async (req, _ctx, session) => {
   await requirePermission(session, InformesPermission.ACAD_X_NIVELES)
 
   const { searchParams } = new URL(req.url)
-  const nivelRaw  = (searchParams.get('nivel') || '').trim()
-  const nivel     = nivelRaw && nivelRaw.toLowerCase() !== 'todos' ? nivelRaw : null
-  const stepRaw   = (searchParams.get('step') || '').trim()
-  const step      = stepRaw && stepRaw.toLowerCase() !== 'todos' ? stepRaw : null
-  const startDate = searchParams.get('startDate') || null
-  const endDate   = searchParams.get('endDate') || null
+  const param = (k: string) => (searchParams.get(k) || '').trim() || null
+  const curso = param('curso')
+  const nivel = curso ? param('nivel') : null
+  const step = nivel ? param('step') : null
+  const startDate = param('startDate')
+  const endDate = param('endDate')
 
-  // $1 nivel, $2 startDate, $3 endDate, $4 step (todos opcionales)
-  // Solo usuarios ACTIVOS: "estadoInactivo" IS NOT TRUE (excluye true; false/NULL = activo).
-  // Excluye contratos de prueba (prefijo PRB-) — el filtro se resuelve via NOT EXISTS
-  // contra PEOPLE por numeroId (ACADEMICA no guarda el contrato directamente).
-  const where = `
-    "nivel" IS NOT NULL AND TRIM("nivel") <> ''
-    AND "estadoInactivo" IS NOT TRUE
-    AND NOT EXISTS (
-      SELECT 1 FROM "PEOPLE" pp
-      WHERE pp."numeroId" = "ACADEMICA"."numeroId"
-        AND COALESCE(pp."contrato",'') LIKE 'PRB-%'
-    )
-    AND ($1::text IS NULL OR "nivel" = $1)
-    AND ($2::date IS NULL OR ${CDATE} >= $2::date)
-    AND ($3::date IS NULL OR ${CDATE} <= $3::date)
-    AND ($4::text IS NULL OR "step" = $4)`
-  const params = [nivel, startDate, endDate, step]
+  const fechas = `
+    AND ($1::date IS NULL OR ${CDATE} >= $1::date)
+    AND ($2::date IS NULL OR ${CDATE} <= $2::date)`
+  const where = `${ACTIVOS} ${fechas}
+    AND ($3::text IS NULL OR ${CURSO} = $3)
+    AND ($4::text IS NULL OR a."nivel" = $4)
+    AND ($5::text IS NULL OR ${sinTilde('a."step"')} = ${sinTilde('$5::text')})`
+  const params = [startDate, endDate, curso, nivel, step]
 
-  const rowsRes = await query<any>(`
-    SELECT
-      TRIM(CONCAT(COALESCE("primerNombre",''), ' ', COALESCE("primerApellido",''))) AS nombre,
-      "numeroId" AS id,
-      "email" AS correo,
-      "nivel",
-      "step"
-    FROM "ACADEMICA"
-    WHERE ${where}
-    ORDER BY "nivel" ASC,
-      NULLIF(REGEXP_REPLACE(COALESCE("step",''), '[^0-9]', '', 'g'), '')::int ASC NULLS LAST,
-      nombre ASC
-    LIMIT ${MAX_ROWS}`, params)
+  const [rowsRes, resumenRes, ordenRes] = await Promise.all([
+    query<{ nombre: string; id: string; correo: string | null; curso: string; nivel: string; step: string | null }>(`
+      SELECT
+        TRIM(CONCAT(COALESCE(a."primerNombre",''), ' ', COALESCE(a."primerApellido",''))) AS nombre,
+        a."numeroId" AS id,
+        a."email" AS correo,
+        ${CURSO} AS curso,
+        a."nivel",
+        a."step"
+      FROM "ACADEMICA" a
+      WHERE ${where}`, params),
+    // Todos los activos del rango agrupados: alimenta las fichas y los desplegables.
+    query<{ curso: string; nivel: string; step: string; n: number }>(`
+      SELECT ${CURSO} AS curso, a."nivel", COALESCE(${sinTilde('a."step"')}, '') AS step, COUNT(*)::int AS n
+      FROM "ACADEMICA" a
+      WHERE ${ACTIVOS} ${fechas}
+      GROUP BY 1, 2, 3`, [startDate, endDate]),
+    query<{ curso: string; code: string; orden: number }>(`
+      SELECT "curso", "code", MIN("orden")::int AS orden FROM "NIVELES" GROUP BY 1, 2`),
+  ])
 
-  const totalRes = await query<{ n: number }>(`SELECT COUNT(*)::int n FROM "ACADEMICA" WHERE ${where}`, params)
-  const total = Number(totalRes.rows[0]?.n) || 0
+  const orden = new Map(ordenRes.rows.map(r => [`${r.curso}|${r.code}`, r.orden]))
+  const ordenModulo = (c: string, n: string) => orden.get(`${c}|${n}`) ?? 9999
+  const porCursoYModulo = (a: { curso: string; nivel: string }, b: { curso: string; nivel: string }) =>
+    ordenTipoCurso(a.curso) - ordenTipoCurso(b.curso)
+    || a.curso.localeCompare(b.curso)
+    || ordenModulo(a.curso, a.nivel) - ordenModulo(b.curso, b.nivel)
+    || a.nivel.localeCompare(b.nivel)
 
-  // Desglose por nivel (respeta el filtro de fecha; ignora el de nivel para mostrar el panorama)
-  const porNivelRes = await query<{ nivel: string; n: number }>(`
-    SELECT "nivel", COUNT(*)::int n FROM "ACADEMICA"
-    WHERE "nivel" IS NOT NULL AND TRIM("nivel") <> ''
-      AND "estadoInactivo" IS NOT TRUE
-      AND NOT EXISTS (
-        SELECT 1 FROM "PEOPLE" pp
-        WHERE pp."numeroId" = "ACADEMICA"."numeroId"
-          AND COALESCE(pp."contrato",'') LIKE 'PRB-%'
-      )
-      AND ($1::date IS NULL OR ${CDATE} >= $1::date)
-      AND ($2::date IS NULL OR ${CDATE} <= $2::date)
-    GROUP BY "nivel" ORDER BY n DESC`, [startDate, endDate])
+  const rows = rowsRes.rows.sort((a, b) =>
+    porCursoYModulo(a, b) || numero(a.step ?? '') - numero(b.step ?? '') || a.nombre.localeCompare(b.nombre, 'es'))
 
-  // Niveles disponibles para el dropdown (orden pedagógico, no alfabético)
-  const nivelesRes = await query<{ nivel: string }>(`
-    SELECT DISTINCT "nivel" FROM "ACADEMICA"
-    WHERE "nivel" IS NOT NULL AND TRIM("nivel") <> '' AND "estadoInactivo" IS NOT TRUE`)
-  const niveles = Array.from(new Set([...nivelesRes.rows.map(r => r.nivel), ...ALWAYS_SHOW_NIVELES]))
-    .sort((a, b) => nivelRank(a) - nivelRank(b) || a.localeCompare(b))
-
-  // Steps disponibles para el dropdown = los CANÓNICOS del nivel (currículo),
-  // no los distinct de ACADEMICA (que incluyen datos sucios). Vacío si 'Todos'.
-  const stepsDisponibles = nivel ? canonicalSteps(nivel) : []
+  const resumen = resumenRes.rows.sort(porCursoYModulo)
+  const sumar = (filas: typeof resumen, clave: (r: typeof resumen[number]) => string) => {
+    const m = new Map<string, number>()
+    for (const r of filas) m.set(clave(r), (m.get(clave(r)) ?? 0) + r.n)
+    return Array.from(m, ([nombre, n]) => ({ nombre, n }))
+  }
+  const delCurso = curso ? resumen.filter(r => r.curso === curso) : []
+  const cursos = sumar(resumen, r => r.curso)
+  const modulos = sumar(delCurso, r => r.nivel)
+  const lecciones = nivel
+    ? sumar(delCurso.filter(r => r.nivel === nivel && r.step), r => r.step)
+        .map(x => x.nombre).sort((a, b) => numero(a) - numero(b))
+    : []
 
   return successResponse({
-    rows: rowsRes.rows,
-    total,
-    capped: total > MAX_ROWS,
+    rows: rows.slice(0, MAX_ROWS),
+    total: rows.length,
+    capped: rows.length > MAX_ROWS,
     maxRows: MAX_ROWS,
-    porNivel: (() => {
-      const m = new Map(porNivelRes.rows.map(r => [r.nivel, Number(r.n)]))
-      for (const n of ALWAYS_SHOW_NIVELES) if (!m.has(n)) m.set(n, 0)  // siempre presentes, aun con 0
-      return Array.from(m, ([nivel, n]) => ({ nivel, n }))
-        .sort((a, b) => nivelRank(a.nivel) - nivelRank(b.nivel) || a.nivel.localeCompare(b.nivel))
-    })(),
-    meta: { niveles, stepsDisponibles, nivel: nivel ?? '', step: step ?? '', startDate: startDate ?? '', endDate: endDate ?? '' },
+    // Sin curso elegido se desglosa por curso; con curso, por módulo de ese curso.
+    desglose: curso ? modulos : cursos,
+    meta: {
+      cursos: cursos.map(c => c.nombre), modulos: modulos.map(m => m.nombre), lecciones,
+      curso: curso ?? '', nivel: nivel ?? '', step: step ?? '',
+      startDate: startDate ?? '', endDate: endDate ?? '',
+    },
   })
 })

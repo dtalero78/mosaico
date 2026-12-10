@@ -7,6 +7,7 @@ interface EventRow {
   _id: string
   dia: string
   hora: string | null        // raw UTC (legacy Wix) or Colombia (POSTGRES) — use horaLocal
+  fechaLocal: string         // AAAA-MM-DD en la zona del cliente
   horaLocal: string          // always Colombia time derived from dia AT TIME ZONE 'America/Bogota'
   tipo: string
   nivel: string | null
@@ -105,8 +106,7 @@ function buildHeatmap(rows: EventRow[]) {
   for (const r of rows) {
     const h = r.horaLocal
     if (!h || h < '06:00' || h > '22:00') continue
-    const d = new Date(r.dia)
-    const day = DAYS[d.getUTCDay()]
+    const day = DAYS[new Date(`${r.fechaLocal}T00:00:00Z`).getUTCDay()]
     const k = `${day}|${h}`
     map[k] = (map[k] ?? 0) + 1
   }
@@ -119,7 +119,7 @@ function buildHeatmap(rows: EventRow[]) {
 function buildTimeSeries(rows: EventRow[]) {
   const map: Record<string, { inscritos: number; asistentes: number }> = {}
   for (const r of rows) {
-    const fecha = r.dia.toString().substring(0, 10)
+    const fecha = r.fechaLocal
     if (!map[fecha]) map[fecha] = { inscritos: 0, asistentes: 0 }
     map[fecha].inscritos  += r.inscritos
     map[fecha].asistentes += r.asistentes
@@ -162,6 +162,7 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
       c."_id",
       c."dia",
       c."hora",
+      TO_CHAR(c."dia" AT TIME ZONE $3, 'YYYY-MM-DD') AS "fechaLocal",
       TO_CHAR(c."dia" AT TIME ZONE $3, 'HH24:MI') AS "horaLocal",
       c."tipo",
       COALESCE(c."nivel", '') AS "nivel",
@@ -229,7 +230,7 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
   // ── Table ─────────────────────────────────────────────────────────────────
   const table = rows.map(r => ({
     ...r,
-    dia:          r.dia.toString().substring(0, 10),
+    dia:          r.fechaLocal,
     hora:         r.horaLocal,   // show client-tz time in table, not raw UTC
     pctAsistencia: safeDiv(r.asistentes, r.inscritos),
     pctOcupacion:  safeDiv(r.inscritos,  r.capacidad),

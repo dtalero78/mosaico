@@ -11,11 +11,14 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
 
   // Event header from CALENDARIO
   const event = await queryOne<{
-    _id: string; dia: string; hora: string | null; nivel: string | null
+    _id: string; fecha: string; hora: string; nivel: string | null
     step: string | null; nombreEvento: string | null; tituloONivel: string | null
     advisor: string | null; limiteUsuarios: number
   }>(
-    `SELECT c."_id", c."dia", c."hora", c."nivel", c."step",
+    `SELECT c."_id",
+            TO_CHAR(c."dia" AT TIME ZONE 'America/Santiago', 'YYYY-MM-DD') AS "fecha",
+            TO_CHAR(c."dia" AT TIME ZONE 'America/Santiago', 'HH24:MI')    AS "hora",
+            c."nivel", c."step",
             COALESCE(c."nombreEvento", c."tituloONivel", '') AS "nombreEvento",
             c."tituloONivel",
             COALESCE(adv."nombreCompleto", c."advisor", 'Sin advisor') AS "advisor",
@@ -66,8 +69,8 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
   const session = {
     id:              event._id,
     nombre:          event.nombreEvento || event.tituloONivel || '',
-    fecha:           event.dia.toString().substring(0, 10),
-    hora:            event.hora ?? '',
+    fecha:           event.fecha,
+    hora:            event.hora,
     nivel:           event.nivel ?? '',
     step:            event.step ?? '',
     advisor:         event.advisor ?? '',

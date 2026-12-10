@@ -6,6 +6,7 @@ import { exportToExcel } from '@/lib/export-excel'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import { PermissionGuard } from '@/components/permissions/PermissionGuard'
 import { InformesPermission } from '@/types/permissions'
+import { ordenTipoCurso } from '@/lib/cursos-campaign'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 interface NivelRow  { nivel: string; total: number }
@@ -18,6 +19,7 @@ interface NivelesResponse {
   clubesPorTipo:    ClubesRow[]
   sesionesSemana:   NivelRow[]
   clubesSemana:     ClubesRow[]
+  niveles:          string[]
   weekStart: string
   weekEnd:   string
 }
@@ -27,22 +29,14 @@ const today       = new Date().toISOString().split('T')[0]
 const firstOfYear = `${new Date().getFullYear()}-01-01`
 
 const DIAS_FULL  = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
-const NIVEL_ORDER = ['BN1','BN2','BN3','P1','P2','P3','F1','F2','F3','F4','ESS','DONE']
-
 const sortNiveles = (arr: NivelRow[]) =>
-  [...arr].sort((a, b) => {
-    const ia = NIVEL_ORDER.indexOf(a.nivel), ib = NIVEL_ORDER.indexOf(b.nivel)
-    if (ia === -1 && ib === -1) return a.nivel.localeCompare(b.nivel)
-    if (ia === -1) return 1; if (ib === -1) return -1
-    return ia - ib
-  })
+  [...arr].sort((a, b) => ordenTipoCurso(a.nivel) - ordenTipoCurso(b.nivel) || a.nivel.localeCompare(b.nivel))
 
 const COLORS = ['#3b82f6','#10b981','#f59e0b','#8b5cf6','#ef4444','#06b6d4','#f97316','#ec4899','#84cc16','#6366f1','#14b8a6','#a855f7']
 const colOf  = (i: number) => COLORS[i % COLORS.length]
 
 const CLUB_COLORS: Record<string,string> = {
-  TRAINING:'#3b82f6', GRAMMAR:'#10b981', PRONUNCIATION:'#f59e0b',
-  LISTENING:'#8b5cf6', KARAOKE:'#ef4444', CONVERSATION:'#06b6d4', OTRO:'#9ca3af',
+  BASICO:'#3b82f6', INTERMEDIO:'#10b981', AVANZADO:'#8b5cf6',
 }
 
 function barFill(value: number, max: number): string {
@@ -54,8 +48,6 @@ function barFill(value: number, max: number): string {
   if (r > 0.25) return '#93c5fd'
   return '#bfdbfe'
 }
-
-const ALL_NIVELES = ['BN1','BN2','BN3','P1','P2','P3','F1','F2','F3','F4','ESS']
 
 // ── Sub-components ─────────────────────────────────────────────────────────
 function KpiCard({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent: string }) {
@@ -204,7 +196,7 @@ export default function NivelesPage() {
                 className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Todos los niveles</option>
-                {ALL_NIVELES.map(n => <option key={n} value={n}>{n}</option>)}
+                {(data?.niveles ?? []).map(n => <option key={n} value={n}>{n}</option>)}
               </select>
             </div>
             <div className="flex gap-2 ml-auto">
@@ -397,13 +389,8 @@ export default function NivelesPage() {
 
         {/* Nota metodológica */}
         <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 text-xs text-blue-700">
-          <span className="font-semibold">Nota metodológica:</span> Incluye agendamientos con{' '}
-          <code className="bg-blue-100 px-1 rounded">fechaAgendamiento</code> no nula y origen{' '}
-          <code className="bg-blue-100 px-1 rounded">PANEL_EST</code>,{' '}
-          <code className="bg-blue-100 px-1 rounded">POSTGRES</code> o{' '}
-          <code className="bg-blue-100 px-1 rounded">COMP</code>.
-          Se excluyen sesiones canceladas y nivel <code className="bg-blue-100 px-1 rounded">WELCOME</code>.
-          Nivel y step tomados del evento en <code className="bg-blue-100 px-1 rounded">CALENDARIO</code> via JOIN.
+          <span className="font-semibold">Nota metodológica:</span> Cuenta los agendamientos por la fecha de la clase (hora de Chile).
+          Se excluyen los cancelados, los contratos de prueba y el nivel WELCOME.
           La sección "Esta Semana" muestra siempre la semana actual (lunes–domingo) independientemente del filtro.
         </div>
 

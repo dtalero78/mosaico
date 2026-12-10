@@ -7,6 +7,7 @@ export type AdvisorReportType = 'sesiones' | 'clubes' | 'welcome'
 interface SessionRow {
   _id: string
   dia: string
+  fechaLocal: string
   horaLocal: string
   nivel: string
   step: string
@@ -47,8 +48,7 @@ function buildHeatmap(rows: SessionRow[]) {
   const map: Record<string, number> = {}
   for (const r of rows) {
     if (!r.horaLocal || r.horaLocal < '06:00' || r.horaLocal > '22:00') continue
-    const d   = new Date(r.dia)
-    const day = DAYS[d.getUTCDay()]
+    const day = DAYS[new Date(`${r.fechaLocal}T00:00:00Z`).getUTCDay()]
     const k   = `${day}|${r.horaLocal}`
     map[k] = (map[k] ?? 0) + 1
   }
@@ -111,6 +111,7 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
     SELECT
       c."_id",
       c."dia",
+      TO_CHAR(c."dia" AT TIME ZONE $3, 'YYYY-MM-DD')           AS "fechaLocal",
       TO_CHAR(c."dia" AT TIME ZONE $3, 'HH24:MI')              AS "horaLocal",
       COALESCE(c."nivel", '')                                    AS "nivel",
       COALESCE(c."step", '')                                     AS "step",
@@ -210,7 +211,7 @@ export const GET = handlerWithAuth(async (req, _ctx, _session) => {
 
   const table = rows.map(r => ({
     _id: r._id,
-    fecha: r.dia.toString().substring(0, 10),
+    fecha: r.fechaLocal,
     hora: r.horaLocal,
     nivel: r.nivel,
     step: r.step,

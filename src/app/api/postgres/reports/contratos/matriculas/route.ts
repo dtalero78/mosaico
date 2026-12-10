@@ -25,9 +25,10 @@ import { esAprobadoSql } from '@/lib/estados'
  *   - Vigentes   = aprobacion IN (Aprobado,Aprobada) Y estado <> FINALIZADA.
  *   - Finalizados= estado = FINALIZADA.
  *   - Beneficiarios = BENEFICIARIO(/A) cuyo titular es Vigente.
- *   - Académicos activos   = ACADEMICA Step 0–49 (o WELCOME) y estadoInactivo!=true.
+ *   - Académicos activos   = fichas ACADEMICA activas y sin OnHold.
  *   - Académicos OnHold    = PEOPLE beneficiarios en OnHold (fechaOnHold + estadoInactivo).
- *   - Académicos inactivos = ACADEMICA Step 50 (DONE).
+ *   - Académicos inactivos = fichas ACADEMICA inactivas y sin OnHold (incluye
+ *     las que aún no se activan).
  *
  * Gateado por INFORMES.CONTRATOS.MATRICULAS (SUPER_ADMIN/ADMIN bypass).
  */
@@ -49,9 +50,14 @@ const APROBADO  = `(${esAprobadoSql('"aprobacion"')})`
 // estados ya decididos (Rechazado/Devuelto/Retractado/Contrato Nulo/Pendiente).
 const NO_APROBADO = `("aprobacion" IS NULL OR "aprobacion" NOT IN
   ('Aprobado','Aprobada','FINALIZADA','Rechazado','Devuelto','Retractado','Contrato Nulo','Pendiente'))`
-const STEP_NUM  = `NULLIF(REGEXP_REPLACE("step",'[^0-9]','','g'),'')`
 // $1 = pais, $2 = startDate, $3 = endDate  (embudo de contratos por fecha)
 const PAIS_FECHA = `($1::text IS NULL OR "plataforma" = $1) AND (${CDATE} BETWEEN $2::date AND $3::date)`
+
+// Fichas académicas reales, sin las que están en OnHold (tienen su propia tarjeta).
+const FICHAS = `FROM "ACADEMICA" a
+  WHERE COALESCE(a."contrato",'') NOT LIKE 'PRB-%'
+    AND ($1::text IS NULL OR a."plataforma" = $1)
+    AND NOT EXISTS (SELECT 1 FROM "PEOPLE" h WHERE h."_id" = a."peopleId" AND h."fechaOnHold" IS NOT NULL)`
 
 export const GET = handlerWithAuth(async (req, _ctx, session) => {
   await requirePermission(session, InformesPermission.CONTRATOS_MATRICULAS)
@@ -78,16 +84,13 @@ export const GET = handlerWithAuth(async (req, _ctx, session) => {
       SELECT COUNT(*)::int n FROM "PEOPLE"
       WHERE "tipoUsuario" IN ('BENEFICIARIO','BENEFICIARIA')
         AND ($1::text IS NULL OR "plataforma" = $1) AND ${NOMBRE_OK}`, pp),
-    queryOne<{ n: number }>(`
-      SELECT COUNT(*)::int n FROM "ACADEMICA"
-      WHERE ("estadoInactivo" IS NOT TRUE) AND ($1::text IS NULL OR "plataforma" = $1)
-        AND ( ("step" ILIKE 'Step %' AND ${STEP_NUM} IS NOT NULL AND ${STEP_NUM}::int BETWEEN 0 AND 49) OR "step"='WELCOME' )`, pp),
+    queryOne<{ n: number }>(`SELECT COUNT(*)::int n ${FICHAS} AND a."estadoInactivo" IS NOT TRUE`, pp),
     queryOne<{ n: number }>(`
       SELECT COUNT(*)::int n FROM "PEOPLE"
       WHERE "tipoUsuario" IN ('BENEFICIARIO','BENEFICIARIA')
         AND "fechaOnHold" IS NOT NULL AND "estadoInactivo"=true
         AND ($1::text IS NULL OR "plataforma" = $1) AND ${NOMBRE_OK}`, pp),
-    queryOne<{ n: number }>(`SELECT COUNT(*)::int n FROM "ACADEMICA" WHERE "step"='Step 50' AND ($1::text IS NULL OR "plataforma" = $1)`, pp),
+    queryOne<{ n: number }>(`SELECT COUNT(*)::int n ${FICHAS} AND a."estadoInactivo" = true`, pp),
   ])
 
   const cards = {
