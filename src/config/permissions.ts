@@ -1877,11 +1877,32 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     description: 'Dinero recibido en un período (verificado, por verificar y total registrado), agrupado por gestor, medio de pago, banco, filial, plataforma o concepto. RECAUDOS_ASESOR ve sólo los pagos de cuota a su nombre',
   },
   {
+    code: RecaudosPermission.INFORMES_CUMPLIMIENTO,
+    module: Module.RECAUDOS,
+    section: 'Informes',
+    name: 'Informe "Cumplimiento"',
+    description: 'Cuotas del mes y atraso anterior frente a lo cobrado, por gestor, filial o plataforma; Prejurídico, Penalidad, OnHold y Finalizados van aparte',
+  },
+  {
+    code: RecaudosPermission.INFORMES_CARTERA,
+    module: Module.RECAUDOS,
+    section: 'Informes',
+    name: 'Informe "Cartera y mora"',
+    description: 'Deuda vencida por antigüedad (1–30 a más de 180 días) a la fecha de corte que se elija',
+  },
+  {
+    code: RecaudosPermission.INFORMES_AUDITORIA,
+    module: Module.RECAUDOS,
+    section: 'Informes',
+    name: 'Informe "Gestión y auditoría"',
+    description: 'Pagos sin verificar, pendientes de factura, realizados, registrados contra verificados por titular, alertas y pagos eliminados. Muestra quién registró y verificó cada pago',
+  },
+  {
     code: RecaudosPermission.INFORMES_EXPORTAR,
     module: Module.RECAUDOS,
     section: 'Informes',
     name: 'Descargar CSV de los informes',
-    description: 'Botones de descarga CSV (resumen y detalle) en Recaudos › Informes',
+    description: 'Botones de descarga CSV en todos los informes de Recaudos',
   },
 ];
 

@@ -6,8 +6,9 @@
  *  - Los demás roles: todo, dentro de su alcance por plataforma.
  */
 import 'server-only';
-import { queryMany, queryOne } from '@/lib/postgres';
-import { computePlataformaScope, getSessionPlataforma, buildPlataformaWhereSql } from '@/lib/recaudos-scope';
+import { queryMany } from '@/lib/postgres';
+import { buildPlataformaWhereSql } from '@/lib/recaudos-scope';
+import { alcanceInformes } from '@/services/informes-recaudos-alcance';
 import { conceptoDe, esVerificacionAutomatica, type FilaRecaudo } from '@/lib/informe-recaudo';
 
 export type FechaBase = 'pago' | 'verificacion';
@@ -16,7 +17,7 @@ export async function pagosDelPeriodo(
   session: { role: string; email?: string | null },
   opts: { desde: string; hasta: string; por: FechaBase },
 ): Promise<{ filas: FilaRecaudo[]; soloPropios: boolean }> {
-  const soloPropios = session.role === 'RECAUDOS_ASESOR';
+  const { soloPropios, gestorId, scope } = await alcanceInformes(session);
   const columna = opts.por === 'verificacion' ? 'pt."fechaValidacion"' : 'pt."fechaPago"';
 
   const conds = [
@@ -27,16 +28,10 @@ export async function pagosDelPeriodo(
   if (opts.por === 'verificacion') conds.push(`pt."validado" = true`);
 
   if (soloPropios) {
-    const yo = await queryOne<{ _id: string }>(
-      `SELECT "_id" FROM "USUARIOS_ROLES" WHERE LOWER("email") = LOWER($1) AND "rol" = 'RECAUDOS_ASESOR' LIMIT 1`,
-      [session.email ?? ''],
-    );
-    if (!yo) return { filas: [], soloPropios };
-    params.push(yo._id);
+    params.push(gestorId);
     conds.push(`pt."gestorRecaudo" = $${params.length}`, `pt."numCuota" IS DISTINCT FROM 0`);
   }
 
-  const scope = computePlataformaScope(session.role, await getSessionPlataforma(session.email));
   const filtro = buildPlataformaWhereSql(scope, 'p."plataforma"', params.length + 1);
   if (filtro.sql) {
     conds.push(filtro.sql.replace(/^\s*AND\s+/, ''));
