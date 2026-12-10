@@ -1862,6 +1862,27 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     name: 'Usuarios en mora',
     description: 'Informe de titulares aprobados con cuotas vencidas sin registrar (misma regla del indicador En mora de la ficha financiera), con filtros por gestor, plataforma, curso y estado del contrato, y exportación a Excel. Respeta el alcance por plataforma de Recaudos',
   },
+  {
+    code: RecaudosPermission.INFORMES_VER,
+    module: Module.RECAUDOS,
+    section: 'Informes',
+    name: 'Pestaña "Informes" (sidebar Recaudos)',
+    description: 'Acceso a /dashboard/recaudos/informes. Además hay que marcar cada informe que se quiera ver',
+  },
+  {
+    code: RecaudosPermission.INFORMES_RECAUDO,
+    module: Module.RECAUDOS,
+    section: 'Informes',
+    name: 'Informe "Recaudo"',
+    description: 'Dinero recibido en un período (verificado, por verificar y total registrado), agrupado por gestor, medio de pago, banco, filial, plataforma o concepto. RECAUDOS_ASESOR ve sólo los pagos de cuota a su nombre',
+  },
+  {
+    code: RecaudosPermission.INFORMES_EXPORTAR,
+    module: Module.RECAUDOS,
+    section: 'Informes',
+    name: 'Descargar CSV de los informes',
+    description: 'Botones de descarga CSV (resumen y detalle) en Recaudos › Informes',
+  },
 ];
 
 // ============================================================================

@@ -16,7 +16,9 @@ import 'server-only';
 import { PagosTitularesRepository, type PagoTitular } from '@/repositories/pagos-titulares.repository';
 import { PeopleRepository } from '@/repositories/people.repository';
 import { ids } from '@/lib/id-generator';
-import { query, queryOne, queryMany } from '@/lib/postgres';
+import { query, queryOne, queryMany, enTransaccion } from '@/lib/postgres';
+import { registrarEdicion, registrarEliminacion, type ActorPago } from '@/services/pagos-bitacora.service';
+import { MOTIVO_ELIMINACION_MIN } from '@/lib/pagos-bitacora';
 import { asignarPagos, simularPago } from '@/lib/cuotas-pagos';
 import { fechaBaseContrato, resolveRealizadoPor } from '@/lib/cambio-contado';
 import { NotFoundError, ValidationError } from '@/lib/errors';
@@ -497,7 +499,7 @@ export const pagosTitularesService = {
     return PagosTitularesRepository.create(data);
   },
 
-  async update(id: string, body: Record<string, any>): Promise<PagoTitular> {
+  async update(id: string, body: Record<string, any>, actor: ActorPago): Promise<PagoTitular> {
     const existing = await PagosTitularesRepository.findById(id);
     if (!existing) throw new NotFoundError('PAGOS_TITULARES', id);
 
@@ -546,8 +548,13 @@ export const pagosTitularesService = {
       delete payload.realizadopor;
     }
 
-    const updated = await PagosTitularesRepository.updateFields(id, payload, [...UPDATABLE_FIELDS, 'saldo']);
-    if (!updated) throw new ValidationError('No se pudieron aplicar los cambios');
+    // El cambio y su rastro van juntos: no puede quedar una edición sin registro.
+    const updated = await enTransaccion(async () => {
+      const u = await PagosTitularesRepository.updateFields(id, payload, UPDATABLE_FIELDS);
+      if (!u) throw new ValidationError('No se pudieron aplicar los cambios');
+      await registrarEdicion(existing as any, u as any, 'EDICION', actor);
+      return u;
+    });
 
     // Si se editó lo que aplica contra el saldo de un pago YA validado, el Saldo
     // a la Fecha del contrato queda desfasado hasta el próximo pago. update no
@@ -778,16 +785,23 @@ export const pagosTitularesService = {
     return { pdfUrl: pdfData.pdf as string, numeroRecibo };
   },
 
-  async remove(id: string, userRole?: string): Promise<void> {
+  async remove(id: string, actor: ActorPago, motivo: string): Promise<void> {
     const existing = await PagosTitularesRepository.findById(id);
     if (!existing) throw new NotFoundError('PAGOS_TITULARES', id);
 
-    const isAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || userRole === 'admin';
+    const isAdmin = actor.rol === 'SUPER_ADMIN' || actor.rol === 'ADMIN' || actor.rol === 'admin';
     if (existing.validado && !isAdmin) {
       throw new ValidationError('No se puede eliminar un pago validado');
     }
+    const razon = String(motivo || '').trim();
+    if (razon.length < MOTIVO_ELIMINACION_MIN) {
+      throw new ValidationError(`Escribe el motivo de la eliminación (mínimo ${MOTIVO_ELIMINACION_MIN} caracteres)`);
+    }
 
-    await PagosTitularesRepository.deleteById(id);
+    await enTransaccion(async () => {
+      await registrarEliminacion(existing as any, razon, actor);
+      await PagosTitularesRepository.deleteById(id);
+    });
 
     // Si el pago borrado estaba validado, hay que recalcular saldo del titular
     if (existing.validado) {

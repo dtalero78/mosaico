@@ -6,6 +6,7 @@ import { calcularDerivados, validarInfoFinanciera, TIPOS_PLAN, type InfoFinancie
 import { isContratoPrueba } from '@/lib/contrato-prueba'
 import { parseMoney } from '@/services/contract-creation.service'
 import { syncFinancieroSaldo } from '@/services/pagos-titulares.service'
+import { registrarEdicion } from '@/services/pagos-bitacora.service'
 import { regenerarContratoEnDrive } from '@/services/contract-archive.service'
 
 /**
@@ -180,6 +181,11 @@ export async function actualizarInfoFinanciera(
     }
 
     // Cuota #0: datos del plan; el monto sólo si Recaudos no la verificó.
+    const { rows: cuotaAntes } = await client.query(
+      `SELECT * FROM "PAGOS_TITULARES"
+        WHERE "idPeople" = $1 AND COALESCE("numCuota", 0) = 0 AND NOT COALESCE("validado", false) FOR UPDATE`,
+      [titularId]
+    )
     await client.query(
       `UPDATE "PAGOS_TITULARES"
           SET "vlrTotalProg" = $2, "cuotasTotal" = $3, "valorCuota" = $4, "plan" = $5,
@@ -191,6 +197,13 @@ export async function actualizarInfoFinanciera(
       [titularId, nuevo.totalPlan, nuevo.numeroCuotas, nuevo.valorCuota, plan,
        nuevo.medioPago, nuevo.fechaPago, nuevo.saldo, nuevo.pagoInscripcion]
     )
+    for (const antes of cuotaAntes) {
+      await registrarEdicion(
+        antes, { ...antes, valorPagado: nuevo.pagoInscripcion, medioPago: nuevo.medioPago },
+        'INFO_FINANCIERA', { email: actor.email, nombre: actor.nombre },
+        (sql, params) => client.query(sql, params)
+      )
+    }
 
     // Bitácora en los comentarios del titular.
     if (cambios.length) {

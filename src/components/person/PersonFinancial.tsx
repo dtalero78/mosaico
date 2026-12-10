@@ -80,6 +80,7 @@ export default function PersonFinancial({ person, financialData }: PersonFinanci
   }
   useEffect(() => { if (person.tipoUsuario === 'TITULAR') loadPenalidad() /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [person._id])
   const [confirmDelete, setConfirmDelete] = useState<{ id: string; nombre: string } | null>(null)
+  const [motivoDelete, setMotivoDelete] = useState('')
   const [validateModal, setValidateModal] = useState<{ id: string; numCuota: number | null } | null>(null)
   const [facturaInput, setFacturaInput] = useState('')
   const [validating, setValidating] = useState(false)
@@ -166,9 +167,10 @@ export default function PersonFinancial({ person, financialData }: PersonFinanci
   const handleDeletePago = async () => {
     if (!confirmDelete) return
     try {
-      await api.delete(`/api/postgres/pagos-titulares/${confirmDelete.id}`)
+      await api.delete(`/api/postgres/pagos-titulares/${confirmDelete.id}`, { motivo: motivoDelete })
       toast.success('Pago eliminado')
       setConfirmDelete(null)
+      setMotivoDelete('')
       loadPagos()
     } catch (err) {
       handleApiError(err, 'Error al eliminar pago')
@@ -881,10 +883,22 @@ export default function PersonFinancial({ person, financialData }: PersonFinanci
             <p className="text-sm text-gray-600">
               ¿Confirmas eliminar este pago ({confirmDelete.nombre})? Esta acción es irreversible.
             </p>
+            <label className="block text-sm text-gray-700">
+              Motivo de la eliminación <span className="text-red-600">*</span>
+              <textarea
+                value={motivoDelete}
+                onChange={e => setMotivoDelete(e.target.value)}
+                rows={3}
+                maxLength={500}
+                placeholder="Mínimo 10 caracteres"
+                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+              />
+              <span className="text-xs text-gray-500">Queda registrado con tu usuario y una copia del pago.</span>
+            </label>
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setConfirmDelete(null)}
+                onClick={() => { setConfirmDelete(null); setMotivoDelete('') }}
                 className="px-4 py-2 text-sm text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50"
               >
                 Cancelar
@@ -892,7 +906,8 @@ export default function PersonFinancial({ person, financialData }: PersonFinanci
               <button
                 type="button"
                 onClick={handleDeletePago}
-                className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700"
+                disabled={motivoDelete.trim().length < 10}
+                className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 Eliminar
               </button>

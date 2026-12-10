@@ -21,7 +21,8 @@
 
 import 'server-only';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
-import { query, queryOne, withTransaction } from '@/lib/postgres';
+import { query, queryOne, withTransaction, enTransaccion } from '@/lib/postgres';
+import { registrarEdicion } from '@/services/pagos-bitacora.service';
 import { NotFoundError, ValidationError } from '@/lib/errors';
 import { spacesClient, SPACES_BUCKET, SPACES_CDN } from '@/lib/spaces';
 import {
@@ -389,7 +390,7 @@ export async function procesarLectura(peopleId: string, actor: string): Promise<
   let cuotaPrecargada = false;
   if (extraido) {
     await copiarAFinanciero(t.contrato, recibo.url, extraido, actor);
-    if (coincide) cuotaPrecargada = await precargarCuota(t._id, t.plataforma, extraido);
+    if (coincide) cuotaPrecargada = await precargarCuota(t._id, t.plataforma, extraido, actor);
   }
   return { recibo: actualizado, inscripcion, coincide, cuotaPrecargada };
 }
@@ -420,7 +421,7 @@ export async function guardarRevision(
     [JSON.stringify(actualizado), t._id]
   );
   await copiarAFinanciero(t.contrato, recibo.url, extraido, actor);
-  const cuotaPrecargada = await precargarCuota(t._id, t.plataforma, extraido);
+  const cuotaPrecargada = await precargarCuota(t._id, t.plataforma, extraido, actor);
   const inscripcion = await valorInscripcion(t._id, t.contrato);
   return { recibo: actualizado, inscripcion, coincide: montoCoincide(extraido.monto, inscripcion), cuotaPrecargada };
 }
@@ -454,23 +455,37 @@ async function copiarAFinanciero(contrato: string | null, url: string, e: Recibo
  * saldo ni `validado`: la inscripción la sigue verificando Recaudos.
  * Una cuota ya validada no se toca.
  */
-async function precargarCuota(peopleId: string, plataforma: string | null, e: ReciboExtraido): Promise<boolean> {
+async function precargarCuota(
+  peopleId: string, plataforma: string | null, e: ReciboExtraido, actor: string
+): Promise<boolean> {
   const medio = medioDelCatalogo(e.medioPago, plataforma);
-  const r = await query(
+  return enTransaccion(async () => {
+    const antes = await queryOne<any>(
+      `SELECT * FROM "PAGOS_TITULARES"
+        WHERE "_id" = (
+                SELECT "_id" FROM "PAGOS_TITULARES"
+                 WHERE "idPeople" = $1 AND COALESCE("numCuota", 0) = 0
+                 ORDER BY "_createdDate" DESC LIMIT 1
+              )
+          AND "validado" IS NOT TRUE
+          FOR UPDATE`,
+      [peopleId]
+    );
+    if (!antes) return false;
+    const despues = await queryOne<any>(
     `UPDATE "PAGOS_TITULARES"
         SET "fechaPago"        = COALESCE($2::date, "fechaPago"),
             "numeroReferencia" = COALESCE($3, "numeroReferencia"),
             "medioPago"        = COALESCE($4, "medioPago"),
             "_updatedDate"     = NOW()
-      WHERE "_id" = (
-              SELECT "_id" FROM "PAGOS_TITULARES"
-               WHERE "idPeople" = $1 AND COALESCE("numCuota", 0) = 0
-               ORDER BY "_createdDate" DESC LIMIT 1
-            )
-        AND "validado" IS NOT TRUE`,
-    [peopleId, e.fecha, e.referencia?.slice(0, 120) ?? null, medio]
-  );
-  return (r.rowCount ?? 0) > 0;
+      WHERE "_id" = $1
+      RETURNING *`,
+      [antes._id, e.fecha, e.referencia?.slice(0, 120) ?? null, medio]
+    );
+    if (!despues) return false;
+    await registrarEdicion(antes, despues, 'RECIBO_INSCRIPCION', { email: actor });
+    return true;
+  });
 }
 
 // ── Migración: comprobantes que estaban en la documentación ──────────────────

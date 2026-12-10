@@ -563,6 +563,10 @@ export enum RecaudosPermission {
   AJUSTES_PAGO         = 'RECAUDOS.AJUSTES.PAGO',
   AJUSTES_FACTURACION  = 'RECAUDOS.AJUSTES.FACTURACION',
   USUARIOS_MORA_VER    = 'RECAUDOS.USUARIOS_MORA.VER',
+  // Recaudos › Informes: uno para la pestaña, uno por informe y uno de descarga.
+  INFORMES_VER         = 'RECAUDOS.INFORMES.VER',
+  INFORMES_RECAUDO     = 'RECAUDOS.INFORMES.RECAUDO',
+  INFORMES_EXPORTAR    = 'RECAUDOS.INFORMES.EXPORTAR',
 }
 
 /**
