@@ -88,7 +88,7 @@ export default function AsignacionRecaudosPage() {
   const { data: session } = useSession()
   const userRole = ((session?.user as any)?.role ?? '').toString()
   const isAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || userRole === 'admin'
-  const isJefe  = userRole === 'RECAUDOS_JEFE'
+  const isJefe  = userRole === 'RECAUDOS_JEFE' || userRole === 'ADMIN_JEFE'
   // RECAUDOS_ASESOR no puede filtrar por gestor (siempre se ve a sí mismo)
   const canFiltrarGestor = isAdmin || isJefe
 

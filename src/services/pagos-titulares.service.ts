@@ -228,7 +228,9 @@ export const pagosTitularesService = {
   ) {
     const role = (session.role || '').toString();
     const isAdmin = role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'admin';
-    const isJefe  = role === 'RECAUDOS_JEFE';
+    // ADMIN_JEFE trae todos los permisos de Recaudos: opera como jefe, con el mismo
+    // alcance por plataforma (no es admin total).
+    const isJefe  = role === 'RECAUDOS_JEFE' || role === 'ADMIN_JEFE';
     const isAsist = role === 'RECAUDOS_ASESOR';
 
     if (!isAdmin && !isJefe && !isAsist) {
