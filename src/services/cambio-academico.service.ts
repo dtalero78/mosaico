@@ -228,7 +228,11 @@ export async function cambiarCursoAcademico(
 
     // 4) PEOPLE: identidad del curso + módulo/lección actual del destino
     await client.query(
-      `UPDATE "PEOPLE" SET "campaign"=$2, "tipoCurso"=$3, "horarioCurso"=$4, "salon"=$5, "nivel"=$6, "step"=$7, "_updatedDate"=NOW() WHERE "_id"=$1`,
+      // Mover a un salón ES asignarle ahí un asiento: si antes se le había liberado el cupo
+      // (inactivación temporal), esa marca no puede seguir puesta o queda fuera de las
+      // listas del salón, del roster del guía y de los conteos aunque esté activo.
+      `UPDATE "PEOPLE" SET "campaign"=$2, "tipoCurso"=$3, "horarioCurso"=$4, "salon"=$5, "nivel"=$6, "step"=$7,
+              "cupoLiberado"=false, "cupoLiberadoPor"=NULL, "cupoLiberadoEn"=NULL, "_updatedDate"=NOW() WHERE "_id"=$1`,
       [per._id, campaign, tipoCurso, horarioCurso, salon, nuevoModulo, nuevaLeccion]);
 
     // 5) ACADEMICA: campaign/salon siempre; curso/nivel/step si ya fue promovido (no está en WELCOME)
