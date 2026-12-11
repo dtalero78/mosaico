@@ -84,14 +84,29 @@ export interface Cumplimiento {
 
 /** `mes` = 'YYYY-MM'. Devuelve null si ese mes no había nada que cobrar. */
 export function cumplimientoDelMes(plan: PlanContrato, pagos: PagoCartera[], mes: string): Cumplimiento | null {
+  return cumplimientoDelPeriodo(plan, pagos, { inicio: `${mes}-01`, fin: `${mes}-31` })
+}
+
+export interface OpcionesPeriodo {
+  /** 'YYYY-MM-DD', ambos días incluidos. */
+  inicio: string
+  fin: string
+  /** Último día hasta el que se cuentan los pagos (extensión del gestor); por defecto `fin`. */
+  finPagos?: string
+  /** Contrato nuevo en la ventana opcional: su primera cuota no se exige en este período. */
+  cuotaUnoOpcional?: boolean
+}
+
+export function cumplimientoDelPeriodo(plan: PlanContrato, pagos: PagoCartera[], o: OpcionesPeriodo): Cumplimiento | null {
   const valor = montoDe(plan.valorCuota)
   const vence = calendarioCuotas(String(plan.fechaPago), Math.floor(montoDe(plan.numeroCuotas)))
-  const inicio = `${mes}-01`
-  const fin = `${mes}-31`
+  const inicio = o.inicio
+  const fin = o.fin
+  const finPagos = o.finPagos && o.finPagos > fin ? o.finPagos : fin
 
   const antes = cubiertoPorCuota(plan, pagos, p => dia(p) < inicio)
-  const alCierre = cubiertoPorCuota(plan, pagos, p => dia(p) <= fin)
-  const alCierreVerificado = cubiertoPorCuota(plan, pagos, p => dia(p) <= fin && p.validado === true)
+  const alCierre = cubiertoPorCuota(plan, pagos, p => dia(p) <= finPagos)
+  const alCierreVerificado = cubiertoPorCuota(plan, pagos, p => dia(p) <= finPagos && p.validado === true)
   const antesVerificado = cubiertoPorCuota(plan, pagos, p => dia(p) < inicio && p.validado === true)
 
   const r: Cumplimiento = {
@@ -101,6 +116,7 @@ export function cumplimientoDelMes(plan: PlanContrato, pagos: PagoCartera[], mes
   vence.forEach((fecha, i) => {
     const n = i + 1
     if (fecha >= inicio && fecha <= fin) {
+      if (o.cuotaUnoOpcional && n === 1) return
       r.mesEsperado += valor
       r.mesVerificado += alCierreVerificado[n]
       r.mesPorVerificar += Math.max(0, alCierre[n] - alCierreVerificado[n])

@@ -1839,6 +1839,27 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     description: 'Informe de titulares aprobados con cuotas vencidas sin registrar (misma regla del indicador En mora de la ficha financiera), con filtros por gestor, plataforma, curso y estado del contrato, y exportación a Excel. Respeta el alcance por plataforma de Recaudos',
   },
   {
+    code: RecaudosPermission.VIGENCIAS_VER,
+    module: Module.RECAUDOS,
+    section: 'Vigencias',
+    name: 'Pestaña "Vigencias" (sidebar Recaudos)',
+    description: 'Acceso a /dashboard/recaudos/vigencias: ver el período de cobro de cada mes, los gestores con extensión y la regla general. Los informes de Recaudos también leen las vigencias para su selector',
+  },
+  {
+    code: RecaudosPermission.VIGENCIAS_GESTIONAR,
+    module: Module.RECAUDOS,
+    section: 'Vigencias',
+    name: 'Crear y modificar vigencias',
+    description: 'Generar las vigencias de un año, cambiar las fechas de una vigencia (primer día, último día y desde cuándo un contrato nuevo es opcional) y cambiar la regla general (28 → 27, corte de obligatorios el 21)',
+  },
+  {
+    code: RecaudosPermission.VIGENCIAS_EXTENDER,
+    module: Module.RECAUDOS,
+    section: 'Vigencias',
+    name: 'Extender el cobro de un gestor',
+    description: 'Ampliar el último día de cobro de UN gestor en una vigencia (con motivo), sin cambiar la de los demás',
+  },
+  {
     code: RecaudosPermission.INFORMES_VER,
     module: Module.RECAUDOS,
     section: 'Informes',

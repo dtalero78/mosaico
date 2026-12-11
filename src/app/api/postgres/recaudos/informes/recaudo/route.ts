@@ -22,7 +22,8 @@ export const GET = handlerWithAuth(async (req, _ctx, session) => {
 
   const data = await pagosDelPeriodo(
     { role: ((session.user as any)?.role ?? '').toString(), email: session.user?.email ?? null },
-    { desde, hasta, por: searchParams.get('por') === 'verificacion' ? 'verificacion' : 'pago' },
+    { desde, hasta, por: searchParams.get('por') === 'verificacion' ? 'verificacion' : 'pago',
+      vigenciaId: searchParams.get('vigenciaId') || null },
   );
   return successResponse(data);
 });

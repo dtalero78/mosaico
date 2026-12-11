@@ -9,10 +9,12 @@ import { queryMany } from '@/lib/postgres';
 import { buildPlataformaWhereSql } from '@/lib/recaudos-scope';
 import { montoDe } from '@/lib/cuotas-pagos';
 import {
-  antiguedadAlCorte, cumplimientoDelMes, estadoPlan, segmentoDe,
+  antiguedadAlCorte, cumplimientoDelMes, cumplimientoDelPeriodo, estadoPlan, segmentoDe,
   type Antiguedad, type Cumplimiento, type PagoCartera, type PlanContrato, type Segmento,
 } from '@/lib/informe-cartera';
 import { alcanceInformes, type SesionInforme } from '@/services/informes-recaudos-alcance';
+import { getVigencia } from '@/services/vigencias-recaudo.service';
+import { esOpcionalEn } from '@/lib/vigencias-recaudo';
 
 export interface ContratoInforme {
   titularId: string;
@@ -27,7 +29,10 @@ export interface ContratoInforme {
   corteSospechoso: boolean;
 }
 
-interface Cargado { info: ContratoInforme; plan: PlanContrato; pagos: PagoCartera[]; fechaContrato: string | null }
+interface Cargado {
+  info: ContratoInforme; plan: PlanContrato; pagos: PagoCartera[]; fechaContrato: string | null
+  gestorId: string | null; creadoDia: string | null
+}
 
 async function cargarContratos(session: SesionInforme) {
   const { soloPropios, gestorId, scope } = await alcanceInformes(session);
@@ -40,7 +45,8 @@ async function cargarContratos(session: SesionInforme) {
 
   const titulares = await queryMany<any>(
     `SELECT DISTINCT ON (p."contrato") p."_id", p."contrato", p."numeroId", p."plataforma", p."filial",
-            p."aprobacion", p."estado", p."fechaOnHold", p."fechaContrato",
+            p."aprobacion", p."estado", p."fechaOnHold", p."fechaContrato", p."gestorRecaudo" AS "gestorId",
+            (p."_createdDate" AT TIME ZONE 'America/Santiago')::date AS "creadoDia",
             CONCAT_WS(' ', p."primerNombre", p."primerApellido", p."segundoApellido") AS "titular",
             COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u."nombre", u."apellido")), ''), p."gestorRecaudo") AS "gestor"
        FROM "PEOPLE" p
@@ -118,7 +124,8 @@ async function cargarContratos(session: SesionInforme) {
     const estado = estadoPlan(plan);
     if (estado === 'sin-cuotas') continue;
     if (estado === 'sin-datos') { sinDatos.push(info); continue; }
-    cargados.push({ info, plan, pagos: pagosDe.get(t.contrato) ?? [], fechaContrato: t.fechaContrato ? String(t.fechaContrato) : null });
+    cargados.push({ info, plan, pagos: pagosDe.get(t.contrato) ?? [], fechaContrato: t.fechaContrato ? String(t.fechaContrato) : null,
+      gestorId: t.gestorId ?? null, creadoDia: t.creadoDia ? String(t.creadoDia) : null });
   }
   return { cargados, sinDatos, soloPropios };
 }
@@ -128,6 +135,27 @@ export async function informeCumplimiento(session: SesionInforme, mes: string) {
   const filas: (ContratoInforme & Cumplimiento)[] = [];
   for (const c of cargados) {
     const r = cumplimientoDelMes(c.plan, c.pagos, mes);
+    if (r) filas.push({ ...c.info, ...r });
+  }
+  return { filas, sinDatos, soloPropios };
+}
+
+/**
+ * Cumplimiento de una vigencia. Cada gestor cuenta los pagos hasta su último día
+ * ampliado, si lo tiene. Un contrato creado en la ventana opcional no debe su primera
+ * cuota en esa vigencia.
+ */
+export async function informeCumplimientoVigencia(session: SesionInforme, vigenciaId: string) {
+  const v = await getVigencia(vigenciaId);
+  const ext = new Map(v.extensiones.map(e => [e.gestorId, e.ultimoDia]));
+  const { cargados, sinDatos, soloPropios } = await cargarContratos(session);
+  const filas: (ContratoInforme & Cumplimiento)[] = [];
+  for (const c of cargados) {
+    const r = cumplimientoDelPeriodo(c.plan, c.pagos, {
+      inicio: v.primerDia, fin: v.ultimoDia,
+      finPagos: c.gestorId ? ext.get(c.gestorId) : undefined,
+      cuotaUnoOpcional: esOpcionalEn(v, c.creadoDia),
+    });
     if (r) filas.push({ ...c.info, ...r });
   }
   return { filas, sinDatos, soloPropios };

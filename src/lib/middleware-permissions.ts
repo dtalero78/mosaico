@@ -411,6 +411,9 @@ export const ROUTE_PERMISSIONS: Record<string, Permission[]> = {
   '/dashboard/recaudos/informes': [
     'RECAUDOS.INFORMES.VER' as Permission,
   ],
+  '/dashboard/recaudos/vigencias': [
+    'RECAUDOS.VIGENCIAS.VER' as Permission,
+  ],
 
   // Aprobación
   '/dashboard/aprobacion': [

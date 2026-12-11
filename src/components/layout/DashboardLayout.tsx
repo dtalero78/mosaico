@@ -152,6 +152,7 @@ const getNavigation = (userEmail: string, userRole: string) => [
       { name: 'Aprobaciones', href: '/dashboard/recaudos/aprobaciones', newTab: true },
       { name: 'Usuarios en mora', href: '/dashboard/recaudos/usuarios-mora', newTab: true },
       { name: 'Informes',     href: '/dashboard/recaudos/informes',     newTab: true },
+      { name: 'Vigencias',    href: '/dashboard/recaudos/vigencias',    newTab: true },
     ],
   },
   {
@@ -527,6 +528,9 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     '/dashboard/recaudos/usuarios-mora': [
       RecaudosPermission.USUARIOS_MORA_VER,
     ],
+    '/dashboard/recaudos/vigencias': [
+      RecaudosPermission.VIGENCIAS_VER,
+    ],
     '/dashboard/recaudos/informes': [
       RecaudosPermission.INFORMES_VER,
     ],
@@ -651,6 +655,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       RecaudosPermission.APROBACIONES_VER,
       RecaudosPermission.USUARIOS_MORA_VER,
       RecaudosPermission.INFORMES_VER,
+      RecaudosPermission.VIGENCIAS_VER,
     ],
   }
 

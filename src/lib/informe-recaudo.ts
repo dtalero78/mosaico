@@ -37,6 +37,47 @@ export interface FilaRecaudo {
   automatica: boolean;
 }
 
+/** Titular asignado a un gestor (cuenta que le toca cobrar). */
+export interface CuentaAsignada {
+  idPeople: string;
+  /** Mismo nombre con el que aparece el gestor en los pagos. */
+  gestor: string;
+  filial: string | null;
+  plataforma: string | null;
+  /** Registró al menos una cuota en el período (con la extensión de su gestor, si la tiene). */
+  pago: boolean;
+  /** Contrato nuevo creado en la ventana opcional de la vigencia: todavía no le toca pagar. */
+  opcional: boolean;
+}
+
+export interface CuentasGestor { asignadas: number; pagas: number; pendientes: number; opcionales: number }
+
+/**
+ * Cuentas por gestor: asignadas, las que pagaron una cuota en el período y las
+ * que siguen pendientes. "Pagó" = tiene al menos una cuota registrada (verificada
+ * o no, igual que el total registrado); la inscripción y la penalidad no cuentan.
+ * Se mide sobre el titular, sin importar qué gestor registró el pago.
+ */
+export function cuentasPorGestor(
+  asignadas: CuentaAsignada[],
+  filtro: { filial?: string; plataforma?: string },
+): Map<string, CuentasGestor> {
+  const coincide = (filial: string | null, plataforma: string | null) =>
+    (!filtro.filial || (filial?.trim() || 'Sin filial') === filtro.filial) &&
+    (!filtro.plataforma || (plataforma?.trim() || 'Sin plataforma') === filtro.plataforma);
+  const m = new Map<string, CuentasGestor>();
+  for (const a of asignadas) {
+    if (!coincide(a.filial, a.plataforma)) continue;
+    const g = m.get(a.gestor) ?? { asignadas: 0, pagas: 0, pendientes: 0, opcionales: 0 };
+    g.asignadas += 1;
+    if (a.pago) g.pagas += 1;
+    else if (a.opcional) g.opcionales += 1;
+    else g.pendientes += 1;
+    m.set(a.gestor, g);
+  }
+  return m;
+}
+
 export type Dimension = 'gestor' | 'medioPago' | 'banco' | 'filial' | 'plataforma' | 'concepto';
 
 export const DIMENSIONES: { key: Dimension; label: string }[] = [

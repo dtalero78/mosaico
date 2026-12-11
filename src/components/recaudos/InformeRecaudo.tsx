@@ -6,9 +6,11 @@ import { PermissionGuard } from '@/components/permissions'
 import { RecaudosPermission } from '@/types/permissions'
 import { exportToExcel } from '@/lib/export-excel'
 import { hoyEnChile } from '@/lib/cursos-campaign'
+import SelectorVigencia, { useVigencias, rangoVigencia } from './SelectorVigencia'
+import { etiquetaVigenciaRecaudo } from '@/lib/vigencias-recaudo'
 import {
-  agrupar, grupoDe, totalizar, DIMENSIONES, LINEA_INSCRIPCIONES,
-  type Dimension, type FilaRecaudo,
+  agrupar, grupoDe, totalizar, cuentasPorGestor, DIMENSIONES, LINEA_INSCRIPCIONES,
+  type Dimension, type FilaRecaudo, type CuentaAsignada, type Grupo,
 } from '@/lib/informe-recaudo'
 
 const dinero = (n: number) => '$ ' + new Intl.NumberFormat('es-CL', { maximumFractionDigits: 0 }).format(n)
@@ -24,6 +26,11 @@ function mesEnCurso() {
 
 export default function InformeRecaudo() {
   const inicial = useMemo(mesEnCurso, [])
+  const { vigencias, actual, cargando: cargandoVigencias } = useVigencias()
+  // undefined = todavía no se decidió; '' = fechas libres.
+  const [vigenciaSel, setVigenciaSel] = useState<string | undefined>(undefined)
+  const vigenciaId = vigenciaSel ?? actual?._id ?? ''
+  const vigencia = vigencias.find(v => v._id === vigenciaId) ?? null
   const [desde, setDesde] = useState(inicial.desde)
   const [hasta, setHasta] = useState(inicial.hasta)
   const [por, setPor] = useState<'pago' | 'verificacion'>('pago')
@@ -33,30 +40,36 @@ export default function InformeRecaudo() {
   const [dim, setDim] = useState<Dimension>('gestor')
   const [abierto, setAbierto] = useState<string | null>(null)
   const [filas, setFilas] = useState<FilaRecaudo[]>([])
+  const [asignadas, setAsignadas] = useState<CuentaAsignada[]>([])
   const [soloPropios, setSoloPropios] = useState(false)
   const [cargando, setCargando] = useState(true)
   // Sólo pinta la última consulta pedida.
   const pedido = useRef(0)
 
   const cargar = useCallback(async () => {
-    if (!desde || !hasta) return
+    if (cargandoVigencias) return
+    const d = vigencia ? vigencia.primerDia : desde
+    const h = vigencia ? vigencia.ultimoDia : hasta
+    if (!d || !h) return
     const n = ++pedido.current
     setCargando(true)
     try {
-      const q = new URLSearchParams({ desde, hasta, por })
-      const r = await api.get<{ filas: FilaRecaudo[]; soloPropios: boolean }>(`/api/postgres/recaudos/informes/recaudo?${q}`)
+      const q = new URLSearchParams({ desde: d, hasta: h, por })
+      if (vigencia) q.set('vigenciaId', vigencia._id)
+      const r = await api.get<{ filas: FilaRecaudo[]; soloPropios: boolean; asignadas: CuentaAsignada[] }>(`/api/postgres/recaudos/informes/recaudo?${q}`)
       if (n !== pedido.current) return
       setFilas(r.filas)
+      setAsignadas(r.asignadas || [])
       setSoloPropios(r.soloPropios)
     } catch (e) {
       if (n === pedido.current) { setFilas([]); handleApiError(e) }
     } finally {
       if (n === pedido.current) setCargando(false)
     }
-  }, [desde, hasta, por])
+  }, [desde, hasta, por, vigencia, cargandoVigencias])
 
   useEffect(() => { cargar() }, [cargar])
-  useEffect(() => { setAbierto(null) }, [dim, desde, hasta, por, gestor, filial, plataforma])
+  useEffect(() => { setAbierto(null) }, [dim, desde, hasta, por, gestor, filial, plataforma, vigenciaId])
 
   const opciones = useMemo(() => {
     const unicas = (d: Dimension) => Array.from(new Set(filas.map(f => grupoDe(f, d)))).sort((a, b) => a.localeCompare(b, 'es'))
@@ -74,12 +87,39 @@ export default function InformeRecaudo() {
   ), [filas, gestor, filial, plataforma])
 
   const totales = useMemo(() => totalizar(visibles), [visibles])
-  const grupos = useMemo(() => agrupar(visibles, dim), [visibles, dim])
+  /**
+   * Cuentas por gestor. "Pagó" lo calcula el servidor sobre el titular (sin importar
+   * qué gestor registró el pago) y con la extensión de su gestor; aquí sólo se
+   * respetan filial y plataforma.
+   */
+  const cuentas = useMemo(() => {
+    if (dim !== 'gestor') return null
+    return cuentasPorGestor(asignadas, { filial, plataforma })
+  }, [dim, asignadas, filial, plataforma])
+
+  /** Gestores con cuentas pero sin pagos en el período: son los que más pendientes tienen. */
+  const grupos = useMemo(() => {
+    const g: Grupo[] = agrupar(visibles, dim)
+    if (dim !== 'gestor' || !cuentas) return g
+    const hay = new Set(g.map(x => x.nombre))
+    const vacios: Grupo[] = Array.from(cuentas.keys())
+      .filter(n => !hay.has(n) && (!gestor || gestor === n))
+      .map(nombre => ({ nombre, filas: [], pagos: 0, verificado: 0, porVerificar: 0, total: 0, automatico: 0, descuento: 0 }))
+    if (!vacios.length) return g
+    const linea = g.filter(x => x.nombre === LINEA_INSCRIPCIONES)
+    return [...g.filter(x => x.nombre !== LINEA_INSCRIPCIONES), ...vacios.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')), ...linea]
+  }, [visibles, dim, cuentas, gestor])
   const etiquetaDim = DIMENSIONES.find(d => d.key === dim)!.label
-  const archivo = `${desde}_${hasta}_por_fecha_de_${por}`
+  const archivo = `${vigencia ? vigencia.primerDia : desde}_${vigencia ? vigencia.ultimoDia : hasta}_por_fecha_de_${por}`
 
   const descargarResumen = () => exportToExcel(grupos, [
     { header: etiquetaDim, accessor: g => g.nombre },
+    ...(cuentas ? [
+      { header: 'Cuentas asignadas', accessor: (g: Grupo) => cuentas.get(g.nombre)?.asignadas ?? '' },
+      { header: 'Pagas', accessor: (g: Grupo) => cuentas.get(g.nombre)?.pagas ?? '' },
+      { header: 'Pendientes', accessor: (g: Grupo) => cuentas.get(g.nombre)?.pendientes ?? '' },
+      { header: 'Opcionales sin pagar', accessor: (g: Grupo) => cuentas.get(g.nombre)?.opcionales ?? '' },
+    ] : []),
     { header: 'Pagos', accessor: g => g.pagos },
     { header: 'Verificado', accessor: g => g.verificado },
     { header: 'Por verificar', accessor: g => g.porVerificar },
@@ -119,14 +159,17 @@ export default function InformeRecaudo() {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-gray-200 p-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+      <div className="bg-white rounded-xl border border-gray-200 p-4 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-8 gap-3">
+        <SelectorVigencia vigencias={vigencias} valor={vigenciaId} cambiar={setVigenciaSel} />
         <label className="text-xs text-gray-600">
           Desde
-          <input type="date" value={desde} onChange={e => setDesde(e.target.value)} className={campo} />
+          <input type="date" value={vigencia ? vigencia.primerDia : desde} disabled={!!vigencia}
+            onChange={e => setDesde(e.target.value)} className={campo} />
         </label>
         <label className="text-xs text-gray-600">
           Hasta
-          <input type="date" value={hasta} onChange={e => setHasta(e.target.value)} className={campo} />
+          <input type="date" value={vigencia ? vigencia.ultimoDia : hasta} disabled={!!vigencia}
+            onChange={e => setHasta(e.target.value)} className={campo} />
         </label>
         <label className="text-xs text-gray-600">
           Ver por
@@ -140,6 +183,14 @@ export default function InformeRecaudo() {
         {desplegable('Plataforma', plataforma, setPlataforma, opciones.plataforma, 'Todas')}
       </div>
 
+      {vigencia && (
+        <p className="text-xs text-gray-500">
+          Vigencia {etiquetaVigenciaRecaudo(vigencia)}: del {rangoVigencia(vigencia).replace(' – ', ' (00:00) al ')} (24:00).
+          {vigencia.extensiones.length > 0 && (
+            <> Cobro extendido: {vigencia.extensiones.map(e => `${e.gestorNombre || 'gestor'} hasta el ${e.ultimoDia.slice(0, 10).split('-').reverse().join('/')}`).join(' · ')}.</>
+          )}
+        </p>
+      )}
       {soloPropios && (
         <p className="text-sm text-gray-500">Ves solo los pagos de cuota registrados a tu nombre.</p>
       )}
@@ -194,6 +245,8 @@ export default function InformeRecaudo() {
             <thead className="bg-gray-50 text-xs uppercase text-gray-500">
               <tr>
                 <th className="px-4 py-2 text-left">{etiquetaDim}</th>
+                {cuentas && <th className="px-4 py-2 text-right" title="Cuentas asignadas que registraron al menos una cuota en el período">Pagas</th>}
+                {cuentas && <th className="px-4 py-2 text-right" title="Cuentas asignadas sin ninguna cuota registrada en el período">Pendientes</th>}
                 <th className="px-4 py-2 text-right">Pagos</th>
                 <th className="px-4 py-2 text-right">Verificado</th>
                 <th className="px-4 py-2 text-right">Por verificar</th>
@@ -202,9 +255,9 @@ export default function InformeRecaudo() {
               </tr>
             </thead>
             <tbody>
-              {cargando && <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">Cargando…</td></tr>}
+              {cargando && <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-400">Cargando…</td></tr>}
               {!cargando && !grupos.length && (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">No hay pagos en el período.</td></tr>
+                <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-400">No hay pagos en el período.</td></tr>
               )}
               {!cargando && grupos.map(g => (
                 <Fragment key={g.nombre}>
@@ -214,8 +267,26 @@ export default function InformeRecaudo() {
                       <button type="button" aria-expanded={abierto === g.nombre} className="text-left">
                         <span className="inline-block w-4 text-gray-400">{abierto === g.nombre ? '▾' : '▸'}</span>
                         {g.nombre}
+                        {cuentas?.get(g.nombre) && (
+                          <span className="block pl-4 text-xs font-normal text-gray-500">
+                            {cuentas.get(g.nombre)!.asignadas} cuenta{cuentas.get(g.nombre)!.asignadas === 1 ? '' : 's'} asignada{cuentas.get(g.nombre)!.asignadas === 1 ? '' : 's'}
+                          </span>
+                        )}
                       </button>
                     </td>
+                    {cuentas && (
+                      <td className="px-4 py-2 text-right tabular-nums text-emerald-700">{cuentas.get(g.nombre)?.pagas ?? '—'}</td>
+                    )}
+                    {cuentas && (
+                      <td className="px-4 py-2 text-right tabular-nums text-amber-700 font-semibold">
+                        {cuentas.get(g.nombre)?.pendientes ?? '—'}
+                        {!!cuentas.get(g.nombre)?.opcionales && (
+                          <span className="block text-[11px] font-normal text-gray-500" title="Contratos nuevos creados en la ventana opcional de la vigencia: todavía no les toca pagar">
+                            +{cuentas.get(g.nombre)!.opcionales} opcionales
+                          </span>
+                        )}
+                      </td>
+                    )}
                     <td className="px-4 py-2 text-right tabular-nums">{g.pagos}</td>
                     <td className="px-4 py-2 text-right tabular-nums text-emerald-700 font-semibold">{dinero(g.verificado)}</td>
                     <td className="px-4 py-2 text-right tabular-nums text-amber-700">{dinero(g.porVerificar)}</td>
@@ -224,7 +295,7 @@ export default function InformeRecaudo() {
                   </tr>
                   {abierto === g.nombre && (
                     <tr>
-                      <td colSpan={6} className="bg-gray-50 px-4 py-3">
+                      <td colSpan={8} className="bg-gray-50 px-4 py-3">
                         <div className="max-h-96 overflow-auto rounded-lg border border-gray-200 bg-white">
                           <table className="min-w-full text-xs">
                             <thead className="bg-gray-100 text-gray-500 sticky top-0">

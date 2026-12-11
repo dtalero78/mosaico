@@ -3,6 +3,8 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { exportToExcel } from '@/lib/export-excel'
 import { hoyEnChile } from '@/lib/cursos-campaign'
+import SelectorVigencia, { useVigencias, rangoVigencia } from './SelectorVigencia'
+import { etiquetaVigenciaRecaudo } from '@/lib/vigencias-recaudo'
 import { SEGMENTOS_ESPECIALES, type Cumplimiento } from '@/lib/informe-cartera'
 import type { ContratoInforme } from '@/services/informe-cartera.service'
 import {
@@ -27,6 +29,10 @@ function sumar(filas: Fila[]) {
 const pct = (parte: number, todo: number) => (todo > 0 ? `${Math.round((parte / todo) * 100)}%` : '—')
 
 export default function InformeCumplimiento() {
+  const { vigencias, actual, cargando: cargandoVig } = useVigencias()
+  const [vigenciaSel, setVigenciaSel] = useState<string | undefined>(undefined)
+  const vigenciaId = vigenciaSel ?? actual?._id ?? ''
+  const vigencia = vigencias.find(v => v._id === vigenciaId) ?? null
   const [mes, setMes] = useState(() => hoyEnChile().slice(0, 7))
   const [dim, setDim] = useState<Dim>('gestor')
   const [gestor, setGestor] = useState('')
@@ -34,8 +40,10 @@ export default function InformeCumplimiento() {
   const [plataforma, setPlataforma] = useState('')
   const [abierto, setAbierto] = useState<string | null>(null)
   const { datos, cargando } = useInforme<{ filas: Fila[]; sinDatos: ContratoInforme[]; soloPropios: boolean }>(
-    mes ? `/api/postgres/recaudos/informes/cumplimiento?mes=${mes}` : null)
-  useEffect(() => { setAbierto(null) }, [mes, dim, gestor, filial, plataforma])
+    cargandoVig ? null
+      : vigencia ? `/api/postgres/recaudos/informes/cumplimiento?vigenciaId=${vigencia._id}`
+      : mes ? `/api/postgres/recaudos/informes/cumplimiento?mes=${mes}` : null)
+  useEffect(() => { setAbierto(null) }, [mes, dim, gestor, filial, plataforma, vigenciaId])
 
   const todas = useMemo(() => datos?.filas ?? [], [datos])
   const filtrar = <T extends ContratoInforme>(l: T[]) => l.filter(f =>
@@ -71,7 +79,7 @@ export default function InformeCumplimiento() {
     { header: 'Recuperado verificado', accessor: f => f.atrasoVerificado },
     { header: 'Recuperado por verificar', accessor: f => f.atrasoPorVerificar },
     { header: 'Revisar fecha de corte', accessor: f => (f.corteSospechoso ? 'Sí' : '') },
-  ], `cumplimiento_${mes}`, { separator: ';' })
+  ], `cumplimiento_${vigencia ? vigencia.primerDia + '_' + vigencia.ultimoDia : mes}`, { separator: ';' })
 
   const tablaDe = (titulo: string, lista: ReturnType<typeof agrupar>, prefijo: string) => (
     <Tabla columnas={[titulo, ...COLUMNAS]}>
@@ -111,9 +119,12 @@ export default function InformeCumplimiento() {
   return (
     <div className="space-y-4">
       <div className="bg-white rounded-xl border border-gray-200 p-4 grid grid-cols-2 md:grid-cols-5 gap-3">
-        <label className="text-xs text-gray-600">Mes
-          <input type="month" value={mes} onChange={e => setMes(e.target.value)} className={CAMPO} />
-        </label>
+        <SelectorVigencia vigencias={vigencias} valor={vigenciaId} cambiar={setVigenciaSel} conFechas={false} />
+        {!vigencia && (
+          <label className="text-xs text-gray-600">Mes
+            <input type="month" value={mes} onChange={e => setMes(e.target.value)} className={CAMPO} />
+          </label>
+        )}
         <label className="text-xs text-gray-600">Agrupar por
           <select value={dim} onChange={e => setDim(e.target.value as Dim)} className={CAMPO}>
             {DIMS.map(d => <option key={d.key} value={d.key}>{d.label}</option>)}
@@ -144,6 +155,13 @@ export default function InformeCumplimiento() {
         {tablaDe('Estado', especiales, 'e:')}
       </div>
 
+      {vigencia && (
+        <p className="text-xs text-gray-500">
+          Vigencia {etiquetaVigenciaRecaudo(vigencia)} ({rangoVigencia(vigencia)}).
+          {vigencia.extensiones.length > 0 && <> Cada gestor con extensión cuenta los pagos hasta su último día ampliado.</>}
+          {' '}Un contrato creado desde el {vigencia.opcionalDesde.slice(0, 10).split('-').reverse().join('/')} no debe su primera cuota en esta vigencia.
+        </p>
+      )}
       <SinFechaDeCorte lista={filtrar(datos?.sinDatos ?? [])} />
       <p className="text-xs text-gray-500">
         El gestor, el estado y el plan de cada contrato son los de hoy, también al mirar un mes pasado.
