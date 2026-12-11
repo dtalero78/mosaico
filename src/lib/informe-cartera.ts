@@ -133,6 +133,39 @@ export function cumplimientoDelPeriodo(plan: PlanContrato, pagos: PagoCartera[],
   return r.mesEsperado || r.atrasoEsperado ? r : null
 }
 
+export interface BolsaCorte { esperado: number; verificado: number; porVerificar: number }
+export interface CumplimientoCorte { obligatorio: BolsaCorte; opcional: BolsaCorte }
+
+/**
+ * Lo que un contrato debía pagar en un corte (vigencia) y lo cobrado hasta `hasta`.
+ * Las cuotas que vencen entre `inicio` y `fin` van en "obligatorio", salvo la primera
+ * de un contrato nuevo en la ventana opcional, que va en "opcional". Sólo cuentan los
+ * pagos con fecha de pago hasta `hasta`. El atraso de cortes anteriores no entra aquí.
+ */
+export function cumplimientoPorCorte(
+  plan: PlanContrato, pagos: PagoCartera[],
+  o: { inicio: string; fin: string; hasta: string; cuotaUnoOpcional?: boolean },
+): CumplimientoCorte {
+  const r: CumplimientoCorte = {
+    obligatorio: { esperado: 0, verificado: 0, porVerificar: 0 },
+    opcional: { esperado: 0, verificado: 0, porVerificar: 0 },
+  }
+  const valor = montoDe(plan.valorCuota)
+  const vence = calendarioCuotas(String(plan.fechaPago), Math.floor(montoDe(plan.numeroCuotas)))
+  const alHasta = cubiertoPorCuota(plan, pagos, p => dia(p) <= o.hasta)
+  const alHastaVerificado = cubiertoPorCuota(plan, pagos, p => dia(p) <= o.hasta && p.validado === true)
+  vence.forEach((fecha, i) => {
+    if (fecha < o.inicio || fecha > o.fin) return
+    const n = i + 1
+    const b = o.cuotaUnoOpcional && n === 1 ? r.opcional : r.obligatorio
+    const verificado = Math.min(valor, alHastaVerificado[n])
+    b.esperado += valor
+    b.verificado += verificado
+    b.porVerificar += Math.max(0, Math.min(valor, alHasta[n]) - verificado)
+  })
+  return r
+}
+
 export const TRAMOS = ['1–30 días', '31–60 días', '61–90 días', '91–180 días', 'Más de 180 días'] as const
 
 export function tramoDe(dias: number): number {

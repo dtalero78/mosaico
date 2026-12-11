@@ -10,6 +10,7 @@ import { hoyEnChile } from '@/lib/cursos-campaign'
 import { etiquetaVigenciaRecaudo, type ReglaVigencia } from '@/lib/vigencias-recaudo'
 import type { VigenciaConExtensiones } from '@/services/vigencias-recaudo.service'
 import toast from 'react-hot-toast'
+import GestionPorGestor from '@/components/recaudos/GestionPorGestor'
 
 const fmt = (s: string) => s.slice(0, 10).split('-').reverse().join('/')
 const CAMPO = 'mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white'
@@ -21,6 +22,7 @@ export default function VigenciasRecaudosPage() {
   const puedeGestionar = hasPermission(RecaudosPermission.VIGENCIAS_GESTIONAR)
   const puedeExtender = hasPermission(RecaudosPermission.VIGENCIAS_EXTENDER)
   const hoy = hoyEnChile()
+  const [pestana, setPestana] = useState<'plazos' | 'gestor'>('plazos')
   const [anio, setAnio] = useState(Number(hoy.slice(0, 4)))
   const [datos, setDatos] = useState<Datos | null>(null)
   const [cargando, setCargando] = useState(true)
@@ -71,12 +73,24 @@ export default function VigenciasRecaudosPage() {
               lleva el nombre del mes en que termina.
             </p>
           </div>
-          <label className="text-xs text-gray-600">Año
-            <select value={anio} onChange={e => setAnio(Number(e.target.value))} className={CAMPO + ' w-28'}>
-              {[-1, 0, 1, 2].map(d => { const a = Number(hoy.slice(0, 4)) + d; return <option key={a} value={a}>{a}</option> })}
-            </select>
-          </label>
+          {pestana === 'plazos' && (
+            <label className="text-xs text-gray-600">Año
+              <select value={anio} onChange={e => setAnio(Number(e.target.value))} className={CAMPO + ' w-28'}>
+                {[-1, 0, 1, 2].map(d => { const a = Number(hoy.slice(0, 4)) + d; return <option key={a} value={a}>{a}</option> })}
+              </select>
+            </label>
+          )}
         </div>
+
+        <div className="mb-4 flex gap-6 border-b border-gray-200">
+          {([['plazos', 'Gestión'], ['gestor', 'Gestión por gestor']] as const).map(([k, t]) => (
+            <button key={k} type="button" onClick={() => setPestana(k)}
+              className={`-mb-px border-b-2 pb-2 text-sm font-semibold ${pestana === k
+                ? 'border-purple-600 text-purple-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>{t}</button>
+          ))}
+        </div>
+
+        {pestana === 'gestor' ? <GestionPorGestor /> : <>
 
         {regla && (
           <div className="mb-4 rounded-xl border border-gray-200 bg-white p-4">
@@ -187,6 +201,8 @@ export default function VigenciasRecaudosPage() {
             </table>
           </div>
         </div>
+
+        </>}
 
         {editando && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setEditando(null)}>
