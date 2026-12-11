@@ -27,7 +27,7 @@ export default function VigenciasRecaudosPage() {
   const [editando, setEditando] = useState<VigenciaConExtensiones | null>(null)
   const [fechas, setFechas] = useState({ primerDia: '', ultimoDia: '', opcionalDesde: '' })
   const [extendiendo, setExtendiendo] = useState<VigenciaConExtensiones | null>(null)
-  const [ext, setExt] = useState({ gestorId: '', ultimoDia: '', motivo: '' })
+  const [ext, setExt] = useState<{ gestorIds: string[]; ultimoDia: string; motivo: string }>({ gestorIds: [], ultimoDia: '', motivo: '' })
   const [regla, setRegla] = useState<ReglaVigencia | null>(null)
   const [guardando, setGuardando] = useState(false)
 
@@ -55,7 +55,7 @@ export default function VigenciasRecaudosPage() {
   const abrirExtender = (v: VigenciaConExtensiones, gestorId = '') => {
     const previa = v.extensiones.find(e => e.gestorId === gestorId)
     setExtendiendo(v)
-    setExt({ gestorId, ultimoDia: previa?.ultimoDia ?? '', motivo: previa?.motivo ?? '' })
+    setExt({ gestorIds: gestorId ? [gestorId] : [], ultimoDia: previa?.ultimoDia ?? '', motivo: previa?.motivo ?? '' })
   }
 
   const reglaCambio = regla && datos && JSON.stringify(regla) !== JSON.stringify(datos.regla)
@@ -221,15 +221,27 @@ export default function VigenciasRecaudosPage() {
             <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={e => e.stopPropagation()}>
               <h3 className="text-lg font-semibold text-gray-900">Extender el cobro — {etiquetaVigenciaRecaudo(extendiendo)}</h3>
               <p className="mb-3 text-xs text-gray-500">
-                Sólo cambia el último día de ese gestor (la vigencia termina el {fmt(extendiendo.ultimoDia)}). Los demás no se afectan.
+                Sólo cambia el último día de los gestores que elijas (la vigencia termina el {fmt(extendiendo.ultimoDia)}). Los demás no se afectan.
               </p>
               <div className="space-y-3">
-                <label className="block text-xs text-gray-600">Gestor
-                  <select value={ext.gestorId} onChange={e => setExt({ ...ext, gestorId: e.target.value })} className={CAMPO}>
-                    <option value="">Elige un gestor…</option>
-                    {datos?.gestores.map(g => <option key={g._id} value={g._id}>{g.nombre}</option>)}
-                  </select>
-                </label>
+                <fieldset>
+                  <legend className="text-xs text-gray-600">Gestores ({ext.gestorIds.length} elegido{ext.gestorIds.length === 1 ? '' : 's'})</legend>
+                  <div className="mt-1 divide-y divide-gray-100 rounded-lg border border-gray-300">
+                    <label className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm font-medium">
+                      <input type="checkbox"
+                        checked={!!datos?.gestores.length && ext.gestorIds.length === datos.gestores.length}
+                        onChange={e => setExt({ ...ext, gestorIds: e.target.checked ? (datos?.gestores ?? []).map(g => g._id) : [] })} />
+                      Todos
+                    </label>
+                    {datos?.gestores.map(g => (
+                      <label key={g._id} className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm">
+                        <input type="checkbox" checked={ext.gestorIds.includes(g._id)}
+                          onChange={e => setExt({ ...ext, gestorIds: e.target.checked ? [...ext.gestorIds, g._id] : ext.gestorIds.filter(x => x !== g._id) })} />
+                        {g.nombre}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
                 <label className="block text-xs text-gray-600">Cobra hasta el (24:00)
                   <input type="date" min={extendiendo.ultimoDia} value={ext.ultimoDia} onChange={e => setExt({ ...ext, ultimoDia: e.target.value })} className={CAMPO} />
                 </label>
@@ -239,7 +251,7 @@ export default function VigenciasRecaudosPage() {
               </div>
               <div className="mt-4 flex justify-end gap-2">
                 <button type="button" onClick={() => setExtendiendo(null)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm">Cancelar</button>
-                <button type="button" disabled={guardando || !ext.gestorId || !ext.ultimoDia || ext.motivo.trim().length < 5}
+                <button type="button" disabled={guardando || !ext.gestorIds.length || !ext.ultimoDia || ext.motivo.trim().length < 5}
                   onClick={async () => { if (await accion(() => api.put(`/api/postgres/recaudos/vigencias/${extendiendo._id}/extension`, ext), 'Extensión guardada')) setExtendiendo(null) }}
                   className="rounded-lg bg-purple-600 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-700 disabled:opacity-40">Guardar</button>
               </div>

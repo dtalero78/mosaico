@@ -126,22 +126,28 @@ export async function editarVigencia(id: string, f: { primerDia: string; ultimoD
   });
 }
 
-/** Amplía el último día de cobro de UN gestor en una vigencia. */
-export async function guardarExtension(vigenciaId: string, gestorId: string, ultimoDia: string, motivo: string, actor: string) {
+/** Amplía el último día de cobro de uno o varios gestores en una vigencia (todo o nada). */
+export async function guardarExtension(vigenciaId: string, gestorIds: string[], ultimoDia: string, motivo: string, actor: string) {
+  const ids = Array.from(new Set(gestorIds.filter(Boolean)));
+  if (!ids.length) throw new ValidationError('Elige al menos un gestor.');
   const v = await getVigencia(vigenciaId);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(ultimoDia || '')) throw new ValidationError('Indica la fecha hasta la que se extiende.');
   if (ultimoDia <= v.ultimoDia) throw new ValidationError(`La extensión debe ser posterior al último día de la vigencia (${v.ultimoDia}).`);
   if ((Date.parse(ultimoDia) - Date.parse(v.ultimoDia)) / 86_400_000 > 60) throw new ValidationError('La extensión no puede pasar de 60 días.');
   const m = String(motivo || '').trim();
   if (m.length < 5) throw new ValidationError('Escribe el motivo de la extensión.');
-  const g = await queryOne<{ _id: string }>(
-    `SELECT "_id" FROM "USUARIOS_ROLES" WHERE "_id" = $1 AND "rol" IN ('RECAUDOS_JEFE','RECAUDOS_ASESOR') AND "activo" = true`, [gestorId]);
-  if (!g) throw new ValidationError('Ese usuario no es un gestor de Recaudos activo.');
-  await query(
-    `INSERT INTO "VIGENCIAS_RECAUDO_EXTENSIONES" ("_id","vigenciaId","gestorId","ultimoDia","motivo","creadoPor")
-     VALUES ($1,$2,$3,$4::date,$5,$6)
-     ON CONFLICT ("vigenciaId","gestorId") DO UPDATE SET "ultimoDia"=EXCLUDED."ultimoDia","motivo"=EXCLUDED."motivo","creadoPor"=EXCLUDED."creadoPor"`,
-    [`vge_${crypto.randomUUID()}`, vigenciaId, gestorId, ultimoDia, m, actor]);
+  const validos = await queryMany<{ _id: string }>(
+    `SELECT "_id" FROM "USUARIOS_ROLES" WHERE "_id" = ANY($1::text[]) AND "rol" IN ('RECAUDOS_JEFE','RECAUDOS_ASESOR') AND "activo" = true`, [ids]);
+  if (validos.length !== ids.length) throw new ValidationError('Alguno de los usuarios elegidos no es un gestor de Recaudos activo.');
+  await enTransaccion(async () => {
+    for (const gestorId of ids) {
+      await query(
+        `INSERT INTO "VIGENCIAS_RECAUDO_EXTENSIONES" ("_id","vigenciaId","gestorId","ultimoDia","motivo","creadoPor")
+         VALUES ($1,$2,$3,$4::date,$5,$6)
+         ON CONFLICT ("vigenciaId","gestorId") DO UPDATE SET "ultimoDia"=EXCLUDED."ultimoDia","motivo"=EXCLUDED."motivo","creadoPor"=EXCLUDED."creadoPor"`,
+        [`vge_${crypto.randomUUID()}`, vigenciaId, gestorId, ultimoDia, m, actor]);
+    }
+  });
   return getVigencia(vigenciaId);
 }
 

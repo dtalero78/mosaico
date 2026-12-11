@@ -1,5 +1,5 @@
 /**
- * PUT    /api/postgres/recaudos/vigencias/[id]/extension {gestorId, ultimoDia, motivo}
+ * PUT    /api/postgres/recaudos/vigencias/[id]/extension {gestorIds: string[] (o gestorId), ultimoDia, motivo}
  * DELETE /api/postgres/recaudos/vigencias/[id]/extension?gestorId=
  */
 import { handlerWithAuth, successResponse } from '@/lib/api-helpers';
@@ -11,9 +11,10 @@ import { guardarExtension, quitarExtension } from '@/services/vigencias-recaudo.
 export const PUT = handlerWithAuth(async (req, { params }, session) => {
   await requirePermission(session, RecaudosPermission.VIGENCIAS_EXTENDER);
   const b = await req.json().catch(() => ({}));
-  if (!b?.gestorId) throw new ValidationError('Elige el gestor.');
+  const gestorIds: string[] = Array.isArray(b?.gestorIds) ? b.gestorIds.map(String) : b?.gestorId ? [String(b.gestorId)] : [];
+  if (!gestorIds.length) throw new ValidationError('Elige al menos un gestor.');
   return successResponse({ vigencia: await guardarExtension(
-    params.id, String(b.gestorId), String(b.ultimoDia || ''), String(b.motivo || ''), session.user?.email ?? '') });
+    params.id, gestorIds, String(b.ultimoDia || ''), String(b.motivo || ''), session.user?.email ?? '') });
 });
 
 export const DELETE = handlerWithAuth(async (req, { params }, session) => {
