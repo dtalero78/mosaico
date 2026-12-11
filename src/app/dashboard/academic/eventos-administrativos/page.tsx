@@ -6,7 +6,7 @@ import { PermissionGuard } from '@/components/permissions/PermissionGuard'
 import { AcademicoPermission } from '@/types/permissions'
 import {
   CalendarIcon, PlusIcon, TrashIcon, ArrowPathIcon,
-  XMarkIcon, ExclamationTriangleIcon, CheckCircleIcon,
+  XMarkIcon, ExclamationTriangleIcon, CheckCircleIcon, PencilSquareIcon,
 } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
 import { ADMIN_EVENT_TIPOS, ADMIN_EVENT_TIPO_META, type AdminEventTipo } from '@/lib/admin-event-window'
@@ -28,6 +28,8 @@ interface Item {
   timeout: string | null
   motivoCierre: string | null
   createdBy: string | null
+  anfitrionId?: string | null
+  anfitrionNombre?: string | null
   _createdDate: string
 }
 
@@ -99,6 +101,17 @@ export default function EventosAdministrativosPage() {
   const [conflicts, setConflicts] = useState<ConflictDetail[]>([])
   const [conflictsChecking, setConflictsChecking] = useState(false)
   const [conflictsChecked, setConflictsChecked] = useState(false)
+
+  /** Evento que se está editando (el mismo modal de crear); null = creando. */
+  const [editing, setEditing] = useState<{
+    groupId: string
+    /** Guías con el registro hecho: no se pueden quitar y fijan el horario. */
+    registrados: string[]
+    /** Guías del evento (incluye inactivos, que no están en la lista general). */
+    previos: AdvisorOption[]
+    horario: string
+  } | null>(null)
+  const [abriendo, setAbriendo] = useState<string | null>(null)
 
   // Eliminar
   const [deleteTarget, setDeleteTarget] = useState<{ kind: 'one' | 'group'; item: Item } | null>(null)
@@ -235,19 +248,70 @@ export default function EventosAdministrativosPage() {
       asignarTodos: false, advisorIds: [], anfitrionId: '',
     })
     setConflicts([]); setConflictsChecked(false)
+    setEditing(null)
     setCreating(true)
+  }
+
+  /** Se relee el evento completo: la lista puede venir filtrada por guía. */
+  const openEdit = async (groupId: string) => {
+    setAbriendo(groupId)
+    try {
+      const r = await fetch(`/api/postgres/admin-events/group/${groupId}`, { cache: 'no-store' })
+      const j = await r.json()
+      if (!r.ok || !j.success) throw new Error(j?.error || `Error ${r.status}`)
+      const filas = j.items as Item[]
+      const it = filas[0]
+      const d = new Date(it.fechaInicio)
+      const fecha = `${d.getFullYear()}-${PAD(d.getMonth() + 1)}-${PAD(d.getDate())}`
+      const hora = `${PAD(d.getHours())}:${PAD(d.getMinutes())}`
+      setForm({
+        tipo: it.tipo, titulo: it.titulo || '', descripcion: it.descripcion || '',
+        fecha, hora, horas: Number(it.horas),
+        asignarTodos: false,
+        advisorIds: filas.map(f => f.advisorId),
+        anfitrionId: it.anfitrionId || '',
+      })
+      setEditing({
+        groupId,
+        registrados: filas.filter(f => f.registrado).map(f => f.advisorId),
+        previos: filas.map(f => ({ _id: f.advisorId, nombre: f.advisorNombre || f.advisorId })),
+        horario: `${fecha} ${hora} ${Number(it.horas)}`,
+      })
+      setConflicts([]); setConflictsChecked(false)
+      setDetalleKey(null)
+      setCreating(true)
+    } catch (e: any) {
+      toast.error(e?.message || 'No se pudo abrir el evento')
+    } finally { setAbriendo(null) }
   }
   const closeCreate = () => { if (!submitting) setCreating(false) }
 
+  /** Al editar van primero los convocados (aunque ya no estén activos). El orden no cambia al marcar. */
+  const opcionesGuia = useMemo(() => {
+    if (!editing) return advisors
+    const previos = new Set(editing.previos.map(p => p._id))
+    return [
+      ...[...editing.previos].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+      ...advisors.filter(a => !previos.has(a._id)),
+    ]
+  }, [advisors, editing])
+
   const targetAdvisorIds = useMemo(() => {
-    if (form.asignarTodos) return advisors.map(a => a._id)
+    if (form.asignarTodos) {
+      return Array.from(new Set([...advisors.map(a => a._id), ...(editing?.registrados || [])]))
+    }
     return form.advisorIds
-  }, [form.asignarTodos, form.advisorIds, advisors])
+  }, [form.asignarTodos, form.advisorIds, advisors, editing])
+
+  /** Con algún registro hecho, fecha, hora y duración no se mueven. */
+  const horarioFijo = !!editing && editing.registrados.length > 0
 
   const fechaInicioISO = useMemo(() => {
     if (!form.fecha || !form.hora) return ''
     return new Date(`${form.fecha}T${form.hora}:00`).toISOString()
   }, [form.fecha, form.hora])
+
+  useEffect(() => { setConflicts([]) }, [form.fecha, form.hora, form.horas, form.asignarTodos, form.advisorIds])
 
   const handleCheckConflicts = async () => {
     if (targetAdvisorIds.length === 0) {
@@ -259,14 +323,22 @@ export default function EventosAdministrativosPage() {
       const r = await fetch('/api/postgres/admin-events/check-conflict', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ advisorIds: targetAdvisorIds, fechaInicio: fechaInicioISO, horas: form.horas }),
+        body: JSON.stringify({
+          // Al editar sin mover el horario sólo importan los guías que se suman.
+          advisorIds: editing && editing.horario === `${form.fecha} ${form.hora} ${form.horas}`
+            && targetAdvisorIds.some(id => !editing.previos.some(p => p._id === id))
+            ? targetAdvisorIds.filter(id => !editing.previos.some(p => p._id === id))
+            : targetAdvisorIds,
+          fechaInicio: fechaInicioISO, horas: form.horas,
+          excludeGroupId: editing?.groupId,
+        }),
       })
       const j = await r.json()
       if (!r.ok || !j.success) throw new Error(j?.error || `Error ${r.status}`)
       setConflicts(j.conflicts as ConflictDetail[])
       setConflictsChecked(true)
       if (j.conflicts.length === 0) {
-        toast.success('Sin conflictos — puedes crear el evento')
+        toast.success(editing ? 'Sin conflictos — puedes guardar' : 'Sin conflictos — puedes crear el evento')
       } else {
         toast.error(`${j.conflicts.length} conflicto(s) detectados`)
       }
@@ -282,14 +354,15 @@ export default function EventosAdministrativosPage() {
       toast.error('Hay conflictos sin resolver')
       return
     }
-    if (!conflictsChecked) {
+    // Al editar no se exige verificar antes: el servidor lo revisa al guardar.
+    if (!editing && !conflictsChecked) {
       toast.error('Verifica conflictos antes de crear')
       return
     }
     setSubmitting(true)
     try {
-      const r = await fetch('/api/postgres/admin-events', {
-        method: 'POST',
+      const r = await fetch(editing ? `/api/postgres/admin-events/group/${editing.groupId}` : '/api/postgres/admin-events', {
+        method: editing ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           advisorIds: targetAdvisorIds,
@@ -309,11 +382,13 @@ export default function EventosAdministrativosPage() {
         }
         throw new Error(j?.error || `Error ${r.status}`)
       }
-      toast.success(`${j.count} evento(s) creado(s)`)
+      toast.success(editing
+        ? `Evento actualizado: ${j.total} guía(s)${j.agregados ? `, ${j.agregados} agregado(s)` : ''}${j.quitados ? `, ${j.quitados} quitado(s)` : ''}`
+        : `${j.count} evento(s) creado(s)`)
       setCreating(false)
       load()
     } catch (e: any) {
-      toast.error(e?.message || 'Error al crear')
+      toast.error(e?.message || (editing ? 'Error al guardar' : 'Error al crear'))
     } finally {
       setSubmitting(false)
     }
@@ -463,6 +538,15 @@ export default function EventosAdministrativosPage() {
                         </td>
                         <td className="px-3 py-2 text-right" onClick={e => e.stopPropagation()}>
                           <div className="inline-flex gap-1">
+                            {it.tipo !== 'ASIGNACION' && (
+                              <button type="button"
+                                onClick={() => openEdit(g.key)}
+                                disabled={abriendo !== null}
+                                title="Editar el evento"
+                                className="p-1.5 text-gray-400 hover:text-violet-600 hover:bg-violet-50 rounded disabled:opacity-40">
+                                <PencilSquareIcon className="h-4 w-4" />
+                              </button>
+                            )}
                             {hechos === 0 && (
                               <button type="button"
                                 onClick={() => setDeleteTarget({ kind: 'group', item: it })}
@@ -487,7 +571,9 @@ export default function EventosAdministrativosPage() {
           <div className="fixed inset-0 z-50 flex items-start justify-center p-4 bg-black bg-opacity-60 overflow-y-auto">
             <div className="bg-white rounded-2xl max-w-3xl w-full p-6 shadow-2xl my-8">
               <div className="flex items-start justify-between mb-4">
-                <h2 className="text-lg font-semibold text-gray-900">Crear Evento Administrativo</h2>
+                <h2 className="text-lg font-semibold text-gray-900">
+                  {editing ? 'Editar' : 'Crear'} Evento Administrativo
+                </h2>
                 <button type="button" onClick={closeCreate} disabled={submitting}
                   className="text-gray-400 hover:text-gray-600">
                   <XMarkIcon className="h-5 w-5" />
@@ -515,23 +601,30 @@ export default function EventosAdministrativosPage() {
                   </div>
                 </div>
 
+                {horarioFijo && (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                    {editing!.registrados.length} guía(s) ya tienen el registro hecho: la fecha, la hora y la
+                    duración no se pueden cambiar, y a ellos no se les puede quitar.
+                  </p>
+                )}
+
                 {/* Fecha + hora + duración */}
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label htmlFor="fecha" className="block text-xs font-medium text-gray-700 mb-1">Fecha *</label>
-                    <input id="fecha" type="date" value={form.fecha}
+                    <input id="fecha" type="date" value={form.fecha} disabled={horarioFijo}
                       onChange={e => { setForm(f => ({ ...f, fecha: e.target.value })); setConflictsChecked(false) }}
                       className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
                   </div>
                   <div>
                     <label htmlFor="hora" className="block text-xs font-medium text-gray-700 mb-1">Hora inicio *</label>
-                    <input id="hora" type="time" value={form.hora}
+                    <input id="hora" type="time" value={form.hora} disabled={horarioFijo}
                       onChange={e => { setForm(f => ({ ...f, hora: e.target.value })); setConflictsChecked(false) }}
                       className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
                   </div>
                   <div>
                     <label htmlFor="horas" className="block text-xs font-medium text-gray-700 mb-1">Duración *</label>
-                    <select id="horas" value={form.horas}
+                    <select id="horas" value={form.horas} disabled={horarioFijo}
                       onChange={e => { setForm(f => ({ ...f, horas: Number(e.target.value) })); setConflictsChecked(false) }}
                       className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
                       {Array.from({ length: 16 }, (_, k) => (k + 1) / 2).map(h => {
@@ -553,7 +646,7 @@ export default function EventosAdministrativosPage() {
                     onChange={e => setForm(f => ({ ...f, anfitrionId: e.target.value }))}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" disabled={advisorsLoading}>
                     <option value="">Sin enlace</option>
-                    {advisors.map(a => <option key={a._id} value={a._id}>Sala de {a.nombre}</option>)}
+                    {opcionesGuia.map(a => <option key={a._id} value={a._id}>Sala de {a.nombre}</option>)}
                   </select>
                   <p className="mt-1 text-[11px] text-gray-500">
                     Se usa la sala del guía elegido. Los convocados verán el botón para entrar
@@ -592,11 +685,12 @@ export default function EventosAdministrativosPage() {
                     </label>
                     {!form.asignarTodos && (
                       <div className="border border-gray-200 rounded-lg max-h-48 overflow-y-auto p-2 bg-gray-50">
-                        {advisorsLoading ? <p className="text-sm text-gray-400">Cargando…</p> : advisors.map(a => {
+                        {advisorsLoading ? <p className="text-sm text-gray-400">Cargando…</p> : opcionesGuia.map(a => {
                           const sel = form.advisorIds.includes(a._id)
+                          const fijo = !!editing?.registrados.includes(a._id)
                           return (
                             <label key={a._id} className="flex items-center gap-2 text-sm hover:bg-white px-2 py-1 rounded cursor-pointer">
-                              <input type="checkbox" checked={sel}
+                              <input type="checkbox" checked={sel} disabled={fijo}
                                 onChange={() => {
                                   setForm(f => ({
                                     ...f,
@@ -607,6 +701,7 @@ export default function EventosAdministrativosPage() {
                                   setConflictsChecked(false)
                                 }} />
                               {a.nombre}
+                              {fijo && <span className="text-[10px] text-emerald-700">· ya registrado</span>}
                             </label>
                           )
                         })}
@@ -624,7 +719,7 @@ export default function EventosAdministrativosPage() {
                     <div className="flex items-start gap-2 mb-2">
                       <ExclamationTriangleIcon className="h-5 w-5 text-red-600 flex-shrink-0" />
                       <p className="text-sm font-semibold text-red-900">
-                        {conflicts.length} conflicto(s) detectados — el académico prima, resuélvelos antes de crear:
+                        {conflicts.length} conflicto(s) detectados — el académico prima, resuélvelos antes de {editing ? 'guardar' : 'crear'}:
                       </p>
                     </div>
                     <ul className="space-y-1 text-xs text-red-800 max-h-40 overflow-y-auto">
@@ -645,7 +740,7 @@ export default function EventosAdministrativosPage() {
                 {conflictsChecked && conflicts.length === 0 && (
                   <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 flex items-center gap-2">
                     <CheckCircleIcon className="h-5 w-5 text-emerald-600" />
-                    <p className="text-sm text-emerald-800">Sin conflictos — listo para crear.</p>
+                    <p className="text-sm text-emerald-800">Sin conflictos — listo para {editing ? 'guardar' : 'crear'}.</p>
                   </div>
                 )}
               </div>
@@ -664,10 +759,12 @@ export default function EventosAdministrativosPage() {
                     Cancelar
                   </button>
                   <button type="button" onClick={handleCreate}
-                    disabled={submitting || !conflictsChecked || conflicts.length > 0}
-                    title={!conflictsChecked ? 'Verifica conflictos primero' : conflicts.length > 0 ? 'Resuelve los conflictos' : ''}
+                    disabled={submitting || (!editing && (!conflictsChecked || conflicts.length > 0)) || targetAdvisorIds.length === 0}
+                    title={editing ? '' : !conflictsChecked ? 'Verifica conflictos primero' : conflicts.length > 0 ? 'Resuelve los conflictos' : ''}
                     className="px-4 py-2 text-sm font-semibold text-white bg-violet-600 rounded-lg hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed">
-                    {submitting ? 'Creando…' : `✓ Crear ${targetAdvisorIds.length} evento(s)`}
+                    {editing
+                      ? (submitting ? 'Guardando…' : '✓ Guardar cambios')
+                      : (submitting ? 'Creando…' : `✓ Crear ${targetAdvisorIds.length} evento(s)`)}
                   </button>
                 </div>
               </div>
@@ -762,7 +859,13 @@ export default function EventosAdministrativosPage() {
                 </p>
               </div>
 
-              <div className="px-5 py-3 border-t bg-gray-50 flex justify-end">
+              <div className="px-5 py-3 border-t bg-gray-50 flex justify-end gap-2">
+                {detalle.cabecera.tipo !== 'ASIGNACION' && (
+                  <button type="button" onClick={() => openEdit(detalle.key)} disabled={abriendo !== null || registrando !== null}
+                    className="px-4 py-2 text-sm rounded-lg bg-violet-600 text-white font-medium hover:bg-violet-700 disabled:opacity-40">
+                    Editar evento
+                  </button>
+                )}
                 <button type="button" onClick={() => setDetalleKey(null)}
                   className="px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-100">
                   Cerrar

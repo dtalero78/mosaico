@@ -12,7 +12,7 @@
 import 'server-only';
 import crypto from 'crypto';
 import { ValidationError, ForbiddenError, NotFoundError, ConflictError } from '@/lib/errors';
-import { queryOne } from '@/lib/postgres';
+import { queryOne, enTransaccion } from '@/lib/postgres';
 import { REGISTER_OPEN_MIN } from '@/lib/session-window';
 import { AdminEventsRepository, AdminEventRow, AdminEventWithAdvisor } from '@/repositories/admin-events.repository';
 import {
@@ -366,6 +366,109 @@ export async function updateAdminEvent(id: string, patch: Partial<{
   return updated;
 }
 
+/**
+ * Edita un evento completo (todas sus filas): datos y guías convocados.
+ *
+ * Si ya hay guías con el registro hecho, la fecha, la hora y la duración quedan
+ * fijas (es lo que confirmaron y lo que se les cuenta) y a ellos no se les puede
+ * quitar. Lo demás se puede cambiar, y se pueden sumar guías.
+ */
+export async function updateAdminEventGroup(eventGroupId: string, input: {
+  advisorIds: string[];
+  tipo: AdminEventTipo;
+  titulo: string | null;
+  descripcion: string | null;
+  fechaInicio: string;
+  horas: number;
+  anfitrionId: string | null;
+  editedBy: string | null;
+}): Promise<{ total: number; agregados: number; quitados: number }> {
+  if (!(ADMIN_EVENT_TIPOS as readonly string[]).includes(input.tipo)) {
+    throw new ValidationError(`tipo inválido: ${input.tipo}`);
+  }
+  if (input.titulo && input.titulo.length > 200) {
+    throw new ValidationError('titulo no puede exceder 200 caracteres');
+  }
+  if (!duracionValida(input.horas)) throw new ValidationError(MSG_HORAS);
+  if (!input.fechaInicio || isNaN(new Date(input.fechaInicio).getTime())) {
+    throw new ValidationError('Fecha y hora de inicio requeridas');
+  }
+  const finales = Array.from(new Set(input.advisorIds.filter(Boolean)));
+  if (finales.length === 0) {
+    throw new ValidationError('El evento debe tener al menos un guía (para quitarlo del todo, elimínalo)');
+  }
+
+  return enTransaccion(async () => {
+    const filas = await AdminEventsRepository.lockGroup(eventGroupId);
+    if (filas.length === 0) throw new NotFoundError('Admin Event Group', eventGroupId);
+    const actual = filas[0];
+    if (actual.tipo === ADMIN_EVENT_TIPO_ASIGNACION) {
+      throw new ValidationError('Las horas asignadas se gestionan en Asignación Horas Administrativas');
+    }
+
+    const minuto = (f: string) => Math.floor(new Date(f).getTime() / 60_000);
+    const cambiaHorario = minuto(input.fechaInicio) !== minuto(actual.fechaInicio)
+      || input.horas !== Number(actual.horas);
+    const registrados = filas.filter(f => f.registrado);
+    if (cambiaHorario && registrados.length > 0) {
+      throw new ValidationError(
+        `No se puede cambiar fecha, hora ni duración: ${registrados.length} guía(s) ya tienen el registro hecho`,
+      );
+    }
+    if (registrados.some(f => !finales.includes(f.advisorId))) {
+      throw new ValidationError('No se puede quitar a un guía que ya tiene el registro hecho');
+    }
+
+    const previos = new Set(filas.map(f => f.advisorId));
+    const nuevos = finales.filter(id => !previos.has(id));
+    const quitadas = filas.filter(f => !finales.includes(f.advisorId));
+
+    // Choques: si se movió el horario se revisan todos; si no, sólo los que se suman.
+    const porRevisar = cambiaHorario ? finales : nuevos;
+    if (porRevisar.length > 0) {
+      const conflicts = await checkConflicts({
+        advisorIds: porRevisar,
+        fechaInicio: input.fechaInicio,
+        horas: input.horas,
+        excludeGroupId: eventGroupId,
+      });
+      if (conflicts.length > 0) {
+        const err = new ConflictError(
+          `Hay ${conflicts.length} conflicto(s) — no se guardó ningún cambio. El agendamiento académico prima.`,
+        ) as any;
+        err.detail = conflicts;
+        throw err;
+      }
+    }
+
+    const fechaInicio = cambiaHorario ? input.fechaInicio : new Date(actual.fechaInicio).toISOString();
+    for (const f of quitadas) await AdminEventsRepository.deleteById(f._id);
+    if (nuevos.length > 0) {
+      await AdminEventsRepository.bulkInsert(nuevos.map(advisorId => ({
+        _id: `ae_${crypto.randomUUID()}`,
+        eventGroupId,
+        advisorId,
+        tipo: input.tipo,
+        titulo: input.titulo,
+        descripcion: input.descripcion,
+        fechaInicio,
+        horas: input.horas,
+        createdBy: input.editedBy,
+        anfitrionId: input.anfitrionId,
+      })));
+    }
+    await AdminEventsRepository.updateGroup(eventGroupId, {
+      tipo: input.tipo,
+      titulo: input.titulo,
+      descripcion: input.descripcion,
+      fechaInicio,
+      horas: input.horas,
+      anfitrionId: input.anfitrionId,
+    });
+    return { total: finales.length, agregados: nuevos.length, quitados: quitadas.length };
+  });
+}
+
 export async function deleteAdminEvent(id: string): Promise<number> {
   return AdminEventsRepository.deleteById(id);
 }
@@ -381,6 +484,7 @@ export async function listAdminEvents(opts: {
   advisorId?: string | null;
   tipo?: AdminEventTipo | null;
   registrado?: boolean | null;
+  eventGroupId?: string | null;
 }): Promise<AdminEventWithAdvisor[]> {
   return AdminEventsRepository.listForAdmin(opts);
 }

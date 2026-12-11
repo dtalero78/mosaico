@@ -104,6 +104,8 @@ export const AdminEventsRepository = {
     advisorId?: string | null;
     tipo?: AdminEventTipo | null;
     registrado?: boolean | null;
+    /** Todas las filas (guías) de un mismo evento, sin importar los demás filtros. */
+    eventGroupId?: string | null;
   }): Promise<AdminEventWithAdvisor[]> {
     const conds: string[] = ['1=1'];
     const params: any[] = [];
@@ -112,6 +114,7 @@ export const AdminEventsRepository = {
     if (opts.endDate)   { conds.push(`ae."fechaInicio" <= $${p++}::timestamptz`); params.push(opts.endDate); }
     if (opts.advisorId) { conds.push(`ae."advisorId" = $${p++}`); params.push(opts.advisorId); }
     if (opts.tipo)      { conds.push(`ae."tipo" = $${p++}`); params.push(opts.tipo); }
+    if (opts.eventGroupId) { conds.push(`ae."eventGroupId" = $${p++}`); params.push(opts.eventGroupId); }
     if (opts.registrado !== undefined && opts.registrado !== null) {
       conds.push(`ae."registrado" = $${p++}`); params.push(opts.registrado);
     }
@@ -263,6 +266,33 @@ export const AdminEventsRepository = {
        RETURNING *`,
       params,
     );
+  },
+
+  /** Filas del evento bloqueadas: nadie registra mientras se está editando. */
+  async lockGroup(eventGroupId: string): Promise<AdminEventRow[]> {
+    return queryMany<AdminEventRow>(
+      `SELECT * FROM "ADMIN_EVENTS" WHERE "eventGroupId" = $1 ORDER BY "_createdDate" FOR UPDATE`,
+      [eventGroupId],
+    );
+  },
+
+  /** Escribe los datos comunes en todas las filas del evento (cada guía conserva su registro). */
+  async updateGroup(eventGroupId: string, data: {
+    tipo: AdminEventTipo;
+    titulo: string | null;
+    descripcion: string | null;
+    fechaInicio: string;
+    horas: number;
+    anfitrionId: string | null;
+  }): Promise<number> {
+    const r = await query(
+      `UPDATE "ADMIN_EVENTS"
+          SET "tipo" = $2, "titulo" = $3, "descripcion" = $4, "fechaInicio" = $5::timestamptz,
+              "horas" = $6, "anfitrionId" = $7, "_updatedDate" = NOW()
+        WHERE "eventGroupId" = $1`,
+      [eventGroupId, data.tipo, data.titulo, data.descripcion, data.fechaInicio, data.horas, data.anfitrionId],
+    );
+    return r.rowCount ?? 0;
   },
 
   async deleteById(id: string): Promise<number> {
