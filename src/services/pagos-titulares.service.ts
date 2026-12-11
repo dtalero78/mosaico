@@ -230,7 +230,7 @@ export const pagosTitularesService = {
     const isAdmin = role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'admin';
     // ADMIN_JEFE trae todos los permisos de Recaudos: opera como jefe, con el mismo
     // alcance por plataforma (no es admin total).
-    const isJefe  = role === 'RECAUDOS_JEFE' || role === 'ADMIN_JEFE';
+    const isJefe  = role === 'RECAUDOS_JEFE' || role === 'ADMIN_JEFE' || role === 'ADMIN_DIRECTOR';
     const isAsist = role === 'RECAUDOS_ASESOR';
 
     if (!isAdmin && !isJefe && !isAsist) {
