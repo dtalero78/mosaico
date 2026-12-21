@@ -2,7 +2,7 @@ import 'server-only';
 import { queryOne } from '@/lib/postgres';
 import { lunesDeSemanaChile } from '@/lib/reporte-academico-ventana';
 import { resolveStudentFromSession } from '@/services/panel-estudiante.service';
-import { getReporteAcademico, puedeEnviarseAlApoderado, type EstadoCierre } from '@/services/reporte-academico.service';
+import { getReporteAcademico, puedeVerElEstudiante, type EstadoCierre } from '@/services/reporte-academico.service';
 import { buildReporteIndividualHtml } from '@/lib/reporte-academico-pdf';
 import { ordenPersonaDeFichaSql } from '@/lib/ficha-academica';
 
@@ -13,8 +13,9 @@ import { ordenPersonaDeFichaSql } from '@/lib/ficha-academica';
  * apoderado, pero:
  *   - sólo devuelve la fila del alumno de la sesión (nunca la de sus compañeros);
  *   - sólo ofrece las DOS semanas ya terminadas (la pasada y la anterior);
- *   - sólo muestra un informe CERRADO en definitivo — igual que el que se envía al
- *     apoderado: lo que ve el alumno ya no puede cambiar después.
+ *   - sólo muestra un informe que el Guía ya CERRÓ (en revisión o definitivo): un
+ *     borrador no se ve. Coordinación aún puede corregir los criterios antes del
+ *     cierre definitivo, así que lo visto puede cambiar hasta entonces.
  */
 
 const addDias = (iso: string, n: number) =>
@@ -74,8 +75,8 @@ export async function getReporteDelEstudiante(session: any, semanaPedida?: strin
     return { ...base, disponible: false, motivo: 'No tuviste sesiones registradas en esta semana.' };
   }
   const estado = (data.cierre?.estado || 'BORRADOR') as EstadoCierre;
-  if (!puedeEnviarseAlApoderado(estado)) {
-    return { ...base, disponible: false, motivo: 'El reporte de esta semana aún no está disponible: tu guía lo está revisando.' };
+  if (!puedeVerElEstudiante(estado)) {
+    return { ...base, disponible: false, motivo: 'El reporte de esta semana aún no está disponible: tu guía todavía lo está preparando.' };
   }
 
   const html = buildReporteIndividualHtml(row, {

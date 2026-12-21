@@ -131,6 +131,14 @@ export function puedeEnviarseAlApoderado(estado: EstadoCierre): boolean {
 }
 export type EstadoCierre = 'BORRADOR' | 'CERRADO_GUIA' | 'DEFINITIVO';
 
+/**
+ * ¿Lo ve el propio estudiante en su panel? Apenas el Guía lo cierra: ya no es un
+ * borrador. (Al apoderado por WhatsApp sólo llega el DEFINITIVO.)
+ */
+export function puedeVerElEstudiante(estado: EstadoCierre): boolean {
+  return estado !== 'BORRADOR';
+}
+
 export interface CierreInfo {
   estado: EstadoCierre;
   cerradoGuiaPor?: string | null;

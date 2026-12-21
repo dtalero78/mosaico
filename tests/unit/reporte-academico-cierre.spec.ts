@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import {
-  METRICAS, METRICAS_MANUALES, sanitizeCriterios, puedeEnviarseAlApoderado,
+  METRICAS, METRICAS_MANUALES, sanitizeCriterios, puedeEnviarseAlApoderado, puedeVerElEstudiante,
 } from '../../src/services/reporte-academico.service'
 
 /**
@@ -27,4 +27,8 @@ test('sólo el informe cerrado en definitivo se envía al apoderado', () => {
   expect(puedeEnviarseAlApoderado('DEFINITIVO')).toBe(true)
   expect(puedeEnviarseAlApoderado('CERRADO_GUIA')).toBe(false)
   expect(puedeEnviarseAlApoderado('BORRADOR')).toBe(false)
+  // El estudiante lo ve apenas el Guía lo cierra; un borrador no.
+  expect(puedeVerElEstudiante('CERRADO_GUIA')).toBe(true)
+  expect(puedeVerElEstudiante('DEFINITIVO')).toBe(true)
+  expect(puedeVerElEstudiante('BORRADOR')).toBe(false)
 })
