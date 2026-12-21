@@ -6,16 +6,45 @@
 import { NextAuthOptions } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import bcrypt from 'bcryptjs'
-import { queryOne } from './postgres'
+import { queryOne, queryMany } from './postgres'
+import { elegirCuentaLogin } from './elegir-cuenta-login'
 import { isContractExpired } from './contract-expiry'
 
-interface UserRole {
+interface CuentaUsuario {
   _id: string
   email: string
   password: string
   nombre: string
   rol: string
   activo: boolean
+  userLogin?: string | null
+  numberid?: string | null
+}
+
+/** finalContrato del registro PROPIO de la cuenta (no el de un hermano). */
+async function contratoVencido(identificador: string, user: CuentaUsuario): Promise<boolean> {
+  // Los hermanos comparten el email del apoderado: se acota por `userLogin` /
+  // `numeroId` (= numberid). Staff/titulares (sin ninguno) caen al email.
+  const uLogin = (user.userLogin || '').trim();
+  const uNum = (user.numberid || '').trim();
+  const peopleRecord = await queryOne<{ finalContrato: string | null }>(
+    `SELECT "finalContrato" FROM "PEOPLE"
+     WHERE (
+       ($2 <> '' AND "userLogin" = $2)
+       OR ($3 <> '' AND REPLACE(REPLACE(REPLACE("numeroId",'.',''),'-',''),' ','') = REPLACE(REPLACE(REPLACE($3,'.',''),'-',''),' ',''))
+       OR ($2 = '' AND $3 = '' AND LOWER("email") = LOWER($1))
+     ) AND "finalContrato" IS NOT NULL
+     ORDER BY "finalContrato" DESC LIMIT 1`,
+    [user.email || identificador, uLogin, uNum]
+  );
+  return isContractExpired(peopleRecord?.finalContrato);
+}
+
+/** Acepta bcrypt y texto plano (legacy). */
+async function claveCoincide(clave: string, guardada: string | null): Promise<boolean> {
+  if (!guardada) return false;
+  if (/^\$2[aby]\$/.test(guardada)) return bcrypt.compare(clave, guardada);
+  return clave === guardada;
 }
 
 /**
@@ -29,94 +58,46 @@ async function verifyUserPostgres(email: string, password: string) {
     console.log('🔍 [PostgreSQL] Buscando usuario:', email);
 
     // El identificador puede ser el email (titulares/staff) o el userLogin
-    // (estudiantes MOSAICO). Se busca por cualquiera de los dos.
-    const user = await queryOne<UserRole & { userLogin?: string | null; numberid?: string | null }>(
+    // (estudiantes MOSAICO). Un correo puede tener VARIAS cuentas (hermanos,
+    // contrato anterior): se traen todas y decide `elegirCuentaLogin`.
+    const usuarios = await queryMany<CuentaUsuario>(
       `SELECT "_id", "email", "password", "nombre", "rol", "activo", "userLogin", "numberid"
        FROM "USUARIOS_ROLES"
-       WHERE "email" = $1 OR "userLogin" = $1`,
+       WHERE "email" = $1 OR "userLogin" = $1
+       ORDER BY ("userLogin" = $1) DESC NULLS LAST, "activo" DESC NULLS LAST,
+                "_createdDate" DESC NULLS LAST, "_id"`,
       [email]
     );
 
-    if (!user) {
-      console.log('⚠️ [PostgreSQL] Usuario no encontrado');
+    const candidatas = [];
+    for (const u of usuarios) {
+      candidatas.push({
+        usuario: u,
+        rol: u.rol,
+        activo: !!u.activo,
+        claveOk: await claveCoincide(password, u.password),
+        vencido: await contratoVencido(email, u),
+      });
+    }
+
+    const eleccion = elegirCuentaLogin(candidatas);
+    if (eleccion.tipo === 'BLOCKED' || eleccion.tipo === 'EXPIRED') {
+      console.log('⚠️ [PostgreSQL] Acceso denegado:', eleccion.tipo);
+      throw new Error(eleccion.tipo);
+    }
+    if (eleccion.tipo === 'INVALIDA') {
+      console.log('❌ [PostgreSQL] Usuario o contraseña incorrectos');
       return null;
     }
 
-    // Look up THIS user's finalContrato from PEOPLE. Fase 2: los hermanos comparten
-    // el email del apoderado, así que acotamos al registro PROPIO del alumno por
-    // `userLogin` / `numeroId` (= numberid). Antes el `ORDER BY finalContrato DESC`
-    // sobre `LOWER(email)=...` podía tomar el contrato de OTRO hermano y decidir
-    // vencimiento sobre el equivocado. Staff/titulares (sin userLogin/numberid) caen
-    // al email — su finalContrato no aplica (no son ESTUDIANTE).
-    const uLogin = (user.userLogin || '').trim();
-    const uNum = (user.numberid || '').trim();
-    const peopleRecord = await queryOne<{ finalContrato: string | null }>(
-      `SELECT "finalContrato" FROM "PEOPLE"
-       WHERE (
-         ($2 <> '' AND "userLogin" = $2)
-         OR ($3 <> '' AND REPLACE(REPLACE(REPLACE("numeroId",'.',''),'-',''),' ','') = REPLACE(REPLACE(REPLACE($3,'.',''),'-',''),' ',''))
-         OR ($2 = '' AND $3 = '' AND LOWER("email") = LOWER($1))
-       ) AND "finalContrato" IS NOT NULL
-       ORDER BY "finalContrato" DESC LIMIT 1`,
-      [email, uLogin, uNum]
-    );
-    const contractExpired = isContractExpired(peopleRecord?.finalContrato);
-
-    if (!user.activo) {
-      console.log('⚠️ [PostgreSQL] Usuario inactivo — verificando motivo');
-      if (contractExpired) {
-        console.log('⚠️ [PostgreSQL] Contrato vencido:', peopleRecord?.finalContrato);
-        throw new Error('EXPIRED');
-      }
-      throw new Error('BLOCKED');
-    }
-
-    // Defense in depth: even if USUARIOS_ROLES.activo is still true (e.g. cron
-    // hasn't run yet, or PEOPLE/USUARIOS_ROLES got desynced), block ESTUDIANTE
-    // login when their contract is past the +1 day grace window.
-    if (user.rol === 'ESTUDIANTE' && contractExpired) {
-      console.log('⚠️ [PostgreSQL] Estudiante con contrato vencido (activo aún true):', peopleRecord?.finalContrato);
-      throw new Error('EXPIRED');
-    }
-
-    console.log('✅ [PostgreSQL] Usuario encontrado:', {
+    const user = eleccion.cuenta.usuario;
+    console.log('✅ [PostgreSQL] Login exitoso:', { email: user.email, rol: user.rol });
+    return {
+      id: user._id,
       email: user.email,
-      rol: user.rol,
-      activo: user.activo
-    });
-
-    // Verify password
-    let isPasswordValid = false;
-
-    if (user.password) {
-      // Check if password is a bcrypt hash
-      if (user.password.startsWith('$2a$') || user.password.startsWith('$2b$') || user.password.startsWith('$2y$')) {
-        console.log('🔐 [PostgreSQL] Verificando con bcrypt');
-        isPasswordValid = await bcrypt.compare(password, user.password);
-      } else {
-        // Plain text comparison (legacy support)
-        console.log('⚠️ [PostgreSQL] Contraseña en texto plano');
-        console.log('🔍 [PostgreSQL] Comparando:', {
-          inputLen: password.length,
-          dbLen: user.password.length,
-          match: password === user.password
-        });
-        isPasswordValid = password === user.password;
-      }
-    }
-
-    if (isPasswordValid) {
-      console.log('✅ [PostgreSQL] Login exitoso');
-      return {
-        id: user._id,
-        email: user.email,
-        name: user.nombre,
-        role: user.rol,
-      };
-    } else {
-      console.log('❌ [PostgreSQL] Contraseña incorrecta');
-      return null;
-    }
+      name: user.nombre,
+      role: user.rol,
+    };
   } catch (error) {
     // Re-throw our custom errors so authorize() can propagate them to the client
     if (error instanceof Error && (error.message === 'BLOCKED' || error.message === 'EXPIRED')) {
