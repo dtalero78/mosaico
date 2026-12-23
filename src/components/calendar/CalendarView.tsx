@@ -17,6 +17,9 @@ interface CalendarEvent {
   dia: Date
   evento?: 'SESSION' | 'CLUB' | 'WELCOME' | 'NIVELACION' | 'OLIMPIADA' | 'RECUPERACION' | 'GRADUACION'
   tipo?: string
+  /** Evento de un taller de temporada (verano/invierno): se pinta aparte. */
+  tallerSalaId?: string | null
+  temporada?: string | null
   tituloONivel: string
   nombreEvento?: string
   advisor: string | Advisor
@@ -83,6 +86,7 @@ export default function CalendarView({
   // Resolver tipo de evento: soporta ambos campos (evento de Wix, tipo de Postgres)
   const getEventType = (event: CalendarEvent): string => {
     const t = event.evento || event.tipo || ''
+    if (event.tallerSalaId) return 'TALLER_TEMPORADA'
     return t === 'CLUB' ? 'TALLER' : t  // MOSAICO: CLUB se muestra como TALLER
   }
 
@@ -94,6 +98,8 @@ export default function CalendarView({
       case 'CLUB':
       case 'TALLER':
         return 'bg-green-100 text-green-800'
+      case 'TALLER_TEMPORADA':
+        return 'bg-cyan-200 text-cyan-900 ring-1 ring-cyan-400'
       case 'WELCOME':
         return 'bg-purple-100 text-purple-800'
       case 'OLIMPIADA':
@@ -186,7 +192,7 @@ export default function CalendarView({
                     title={`${getEventType(event)} - ${event.tituloONivel} ${event.nombreEvento || ''}\nHorario: ${formatEventTimeRange(event.dia, event.tipo || event.evento, event.nombreEvento, (event as any).duracionMin)}\nGuía: ${event.advisorNombre || 'Sin asignar'}\nInscritos: ${event.inscritos || 0}/${event.limiteUsuarios}\nAsistieron: ${event.asistieron || 0}`}
                   >
                     <div className="truncate">
-                      {formatEventTimeRange(event.dia, event.tipo || event.evento, event.nombreEvento, (event as any).duracionMin)} {getEventType(event)}
+                      {formatEventTimeRange(event.dia, event.tipo || event.evento, event.nombreEvento, (event as any).duracionMin)} {getEventType(event) === 'TALLER_TEMPORADA' ? (event.temporada === 'INVIERNO' ? 'TALLER INVIERNO' : 'TALLER VERANO') : getEventType(event)}
                     </div>
                     <div className="truncate text-[10px] opacity-75">
                       {event.advisorNombre || 'Sin advisor'}
@@ -217,6 +223,10 @@ export default function CalendarView({
         <div className="flex items-center gap-2">
           <span className="w-3 h-3 rounded bg-green-100"></span>
           <span className="text-gray-600">TALLER</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="w-3 h-3 rounded bg-cyan-200 ring-1 ring-cyan-400"></span>
+          <span className="text-gray-600">TALLER DE TEMPORADA</span>
         </div>
         <div className="flex items-center gap-2">
           <span className="w-3 h-3 rounded bg-purple-100"></span>

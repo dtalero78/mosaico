@@ -10,6 +10,8 @@ import { formatEventTimeRange } from '@/lib/event-duration'
 interface CalendarEvent {
   _id: string
   dia: Date
+  tallerSalaId?: string | null
+  temporada?: string | null
   evento?: 'SESSION' | 'CLUB' | 'WELCOME' | 'NIVELACION' | 'OLIMPIADA' | 'RECUPERACION' | 'GRADUACION'
   tipo?: string
   tituloONivel: string
@@ -405,14 +407,14 @@ export default function DailyAgenda({
                   {hourEvents.map(event => (
                     <div
                       key={event._id}
-                      className={`p-3 rounded-lg border cursor-pointer hover:shadow-md transition-shadow ${getEventColor(event.evento || event.tipo || '')}`}
+                      className={`p-3 rounded-lg border cursor-pointer hover:shadow-md transition-shadow ${event.tallerSalaId ? 'bg-cyan-100 border-cyan-400 text-cyan-900' : getEventColor(event.evento || event.tipo || '')}`}
                       onClick={() => onViewDetail ? onViewDetail(event) : onEditEvent(event)}
                     >
                       <div className="flex items-start justify-between">
                         <div className="flex-1">
                           <div className="flex items-center gap-2 mb-1">
                             <span className={`badge ${getEventBadge(event.evento || event.tipo || '')}`}>
-                              {(event.evento || event.tipo) === 'CLUB' ? 'TALLER' : (event.evento || event.tipo)}
+                              {event.tallerSalaId ? (event.temporada === 'INVIERNO' ? 'TALLER INVIERNO' : 'TALLER VERANO') : (event.evento || event.tipo) === 'CLUB' ? 'TALLER' : (event.evento || event.tipo)}
                             </span>
                             <span className="font-medium text-sm">
                               {event.tituloONivel}
