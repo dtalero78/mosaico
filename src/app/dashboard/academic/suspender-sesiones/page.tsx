@@ -5,6 +5,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout'
 import { PermissionGuard } from '@/components/permissions'
 import { AcademicoPermission } from '@/types/permissions'
 import { usePermissions } from '@/hooks/usePermissions'
+import RecesoTab from '@/components/academic/RecesoTab'
 
 /**
  * Académico › Sesiones › Suspende Sesión.
@@ -54,6 +55,21 @@ export default function SuspenderSesionesPage() {
 }
 
 function Content() {
+  const [tab, setTab] = useState<'suspende' | 'receso'>('suspende')
+  const tabCls = (t: string) => `px-4 py-2 text-sm font-medium rounded-t-lg border-b-2 ${tab === t
+    ? 'border-primary-600 text-primary-700 bg-white' : 'border-transparent text-gray-500 hover:text-gray-700'}`
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-1 border-b border-gray-200">
+        <button className={tabCls('suspende')} onClick={() => setTab('suspende')}>Suspende sesión</button>
+        <button className={tabCls('receso')} onClick={() => setTab('receso')}>Receso</button>
+      </div>
+      {tab === 'suspende' ? <SuspendeTab /> : <RecesoTab />}
+    </div>
+  )
+}
+
+function SuspendeTab() {
   const { hasPermission, isRole } = usePermissions()
   const puedeGestionar = hasPermission(AcademicoPermission.SUSPENDER_SESIONES_GESTION)
     || isRole('SUPER_ADMIN') || isRole('ADMIN')

@@ -118,6 +118,7 @@ const getNavigation = (userEmail: string, userRole: string) => [
       { name: 'Casos Atención', href: '/dashboard/servicio/casos-atencion', newTab: true },
       { name: 'Gestión Justificación', href: '/dashboard/servicio/gestion-justificacion', newTab: true },
       { name: 'Talleres', href: '/dashboard/servicio/talleres', newTab: true },
+      { name: 'Talleres temporada', href: '/dashboard/servicio/talleres-temporada', newTab: true },
       { name: 'Reactivados sin salón', href: '/dashboard/servicio/reactivados-sin-salon' },
     ],
   },
@@ -428,6 +429,9 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
     '/dashboard/servicio/talleres': [
       ServicioPermission.TALLERES_VER,
     ],
+    '/dashboard/servicio/talleres-temporada': [
+      ServicioPermission.TALLERES_TEMPORADA_VER,
+    ],
     // Mismo permiso que pausar/reactivar: quien decide el regreso decide el salón.
     '/dashboard/servicio/reactivados-sin-salon': [
       StudentPermission.ACTIVAR_HOLD,
@@ -618,6 +622,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
       ServicioPermission.CASOS_ATENCION_VER,
       ServicioPermission.JUSTIFICACION_VER,
       ServicioPermission.TALLERES_VER,
+      ServicioPermission.TALLERES_TEMPORADA_VER,
       StudentPermission.ACTIVAR_HOLD,
     ],
     'Comercial': [

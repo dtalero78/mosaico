@@ -931,6 +931,13 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     description: 'Permite suspender una clase que YA PASÓ y no se dictó (sin asistencia ni registro, sin cerrar): se borra con sus agendamientos, queda como Suspended en el Control de Horas del guía y la sesión se agrega al final del curso. Requiere también "Suspender / reactivar sesiones".',
   },
   {
+    code: AcademicoPermission.SUSPENDER_SESIONES_RECESO,
+    module: Module.ACADEMICO,
+    section: 'Suspender Sesiones',
+    name: '↳ Definir y deshacer recesos',
+    description: 'Permite usar la pestaña "Receso": suspende las clases regulares de un período para las campañas, cursos y salones elegidos (cada sesión se corre al final del curso) y permite deshacer el receso. Acción masiva sobre muchos cursos.',
+  },
+  {
     code: AcademicoPermission.FESTIVOS_GESTION,
     module: Module.ACADEMICO,
     section: 'Festivos',
@@ -1297,6 +1304,27 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     section: 'Talleres',
     name: '↳ Gestión usuario (sacar o trasladar de un taller)',
     description: 'Muestra el botón "Gestión usuario": busca al alumno por su ID y permite cancelar su agendamiento a un taller o trasladarlo a otro taller con cupo. Pide motivo y queda registrado.',
+  },
+  {
+    code: ServicioPermission.TALLERES_TEMPORADA_VER,
+    module: Module.SERVICIO,
+    section: 'Talleres de temporada',
+    name: 'Ver talleres de temporada',
+    description: 'Muestra Servicio › Talleres temporada: los talleres de verano/invierno, sus horarios, salas, inscritos y cupos.',
+  },
+  {
+    code: ServicioPermission.TALLERES_TEMPORADA_CREAR,
+    module: Module.SERVICIO,
+    section: 'Talleres de temporada',
+    name: '↳ Crear talleres de temporada',
+    description: 'Permite crear un taller de temporada (horarios fijos martes a jueves durante 4 semanas) con su vista previa de fechas.',
+  },
+  {
+    code: ServicioPermission.TALLERES_TEMPORADA_GESTIONAR,
+    module: Module.SERVICIO,
+    section: 'Talleres de temporada',
+    name: '↳ Gestionar salas e inscritos',
+    description: 'Permite abrir y cerrar salas, mover o retirar estudiantes entre salas de un horario. Los cambios rigen desde el lunes siguiente.',
   },
 
   // ========== COMERCIAL MODULE ==========
