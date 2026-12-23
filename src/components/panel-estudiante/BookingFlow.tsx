@@ -216,7 +216,7 @@ export default function BookingFlow({ onClose, initialTipo }: BookingFlowProps) 
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50">
-      <div className={`bg-white rounded-t-2xl sm:rounded-2xl w-full ${esTaller ? 'sm:max-w-2xl' : 'sm:max-w-lg'} max-h-[85vh] overflow-y-auto`}>
+      <div className={`bg-white rounded-t-2xl sm:rounded-2xl w-full ${esTaller ? 'sm:max-w-3xl' : 'sm:max-w-lg'} max-h-[94vh] overflow-y-auto`}>
         {/* Header */}
         <div className="sticky top-0 bg-white border-b border-gray-200 p-4 flex items-center gap-3 rounded-t-2xl">
           {step !== 'date' && (
