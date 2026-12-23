@@ -354,6 +354,8 @@ function PanelAdvisorContent() {
         return 'bg-blue-500'
       case 'CLUB':
         return 'bg-green-500'
+      case 'TALLER_TEMPORADA':
+        return 'bg-cyan-600 ring-1 ring-cyan-300'
       case 'WELCOME':
         return 'bg-purple-500'
       case 'OLIMPIADA':
@@ -604,7 +606,7 @@ function PanelAdvisorContent() {
                           return (
                           <div
                             key={event._id}
-                            className={`text-xs px-1 py-0.5 rounded text-white truncate ${getEventColor(event.evento || event.tipo || '')} cursor-pointer hover:opacity-80`}
+                            className={`text-xs px-1 py-0.5 rounded text-white truncate ${getEventColor((event as any).tallerSalaId ? 'TALLER_TEMPORADA' : (event.evento || event.tipo || ''))} cursor-pointer hover:opacity-80`}
                             title={`${event.evento || event.tipo || ''} - ${event.tituloONivel} ${event.nombreEvento || ''}${isShared ? ' (compartido entre cursos)' : ''}`}
                             onClick={(e) => {
                               e.stopPropagation()
@@ -681,7 +683,7 @@ function PanelAdvisorContent() {
                     setDayEventsModalDate(null)
                     handleEventClick(event)
                   }}
-                  className={`p-3 rounded-lg cursor-pointer hover:opacity-80 transition-opacity ${getEventColor(event.evento || event.tipo || '')} text-white`}
+                  className={`p-3 rounded-lg cursor-pointer hover:opacity-80 transition-opacity ${getEventColor((event as any).tallerSalaId ? 'TALLER_TEMPORADA' : (event.evento || event.tipo || ''))} text-white`}
                 >
                   <div className="flex items-center justify-between">
                     <div>

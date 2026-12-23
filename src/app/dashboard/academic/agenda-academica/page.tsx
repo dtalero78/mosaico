@@ -14,6 +14,8 @@ import { formatEventTimeRange } from '@/lib/event-duration'
 interface CalendarEvent {
   _id: string
   dia: Date
+  tallerSalaId?: string | null
+  temporada?: string | null
   evento?: 'SESSION' | 'CLUB' | 'WELCOME' | 'NIVELACION' | 'OLIMPIADA' | 'RECUPERACION' | 'GRADUACION'
   tipo?: string
   tituloONivel: string
@@ -365,6 +367,7 @@ export default function AgendaAcademicaPage() {
     switch (eventType) {
       case 'SESSION': return 'bg-blue-100 text-blue-800 border-blue-200 hover:bg-blue-200'
       case 'CLUB': return 'bg-green-100 text-green-800 border-green-200 hover:bg-green-200'
+      case 'TALLER_TEMPORADA': return 'bg-cyan-200 text-cyan-900 border-cyan-400 hover:bg-cyan-300'
       case 'WELCOME': return 'bg-purple-100 text-purple-800 border-purple-200 hover:bg-purple-200'
       case 'OLIMPIADA': return 'bg-yellow-100 text-yellow-800 border-yellow-200 hover:bg-yellow-200'
       case 'NIVELACION': return 'bg-amber-100 text-amber-800 border-amber-200 hover:bg-amber-200'
@@ -576,10 +579,10 @@ export default function AgendaAcademicaPage() {
                         <div
                           key={event._id}
                           onClick={() => handleEventClick(event)}
-                          className={`text-xs p-2 rounded-md border mb-1 cursor-pointer transition-colors ${getEventColor(event.evento || event.tipo || '')}`}
+                          className={`text-xs p-2 rounded-md border mb-1 cursor-pointer transition-colors ${getEventColor(event.tallerSalaId ? 'TALLER_TEMPORADA' : (event.evento || event.tipo || ''))}`}
                         >
                           <div className="font-medium truncate">
-                            {(event.evento || event.tipo) === 'CLUB' ? 'TALLER' : (event.evento || event.tipo)} - {event.tituloONivel}
+                            {event.tallerSalaId ? (event.temporada === 'INVIERNO' ? 'TALLER INVIERNO' : 'TALLER VERANO') : (event.evento || event.tipo) === 'CLUB' ? 'TALLER' : (event.evento || event.tipo)} - {event.tituloONivel}
                           </div>
                           <div className="truncate opacity-75 font-medium">
                             {formatEventTimeRange(event.dia, event.tipo || event.evento, event.nombreEvento, (event as any).duracionMin)}
