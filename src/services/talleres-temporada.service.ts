@@ -624,3 +624,11 @@ export async function inscribirAlumno(al: AlumnoTaller, horarioIds: string[]) {
   });
   return { inscritos: unicos.length, agendamientos: creadas.length, primerBookingId: creadas[0] || null };
 }
+
+/** Días (hora de Chile) con un evento por comenzar de esos horarios, con su temporada: pinta el selector de fecha del alumno. */
+export async function diasDeHorarios(horarioIds: string[]): Promise<Array<{ fecha: string; temporada: string }>> {
+  if (!horarioIds.length) return [];
+  return queryMany<{ fecha: string; temporada: string }>(
+    `SELECT DISTINCT ((c."dia" AT TIME ZONE '${TZ}')::date)::text AS "fecha", c."temporada"
+       FROM "CALENDARIO" c WHERE c."tallerHorarioId" = ANY($1) AND c."dia" > NOW() ORDER BY 1`, [horarioIds]);
+}

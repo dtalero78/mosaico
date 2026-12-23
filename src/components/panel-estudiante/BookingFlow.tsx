@@ -1,5 +1,6 @@
 'use client'
 
+import { useQuery } from 'react-query'
 import { useState } from 'react'
 import {
   CalendarDaysIcon,
@@ -170,6 +171,17 @@ export default function BookingFlow({ onClose, initialTipo }: BookingFlowProps) 
   const rangoHasta = esTaller && grupos.length ? grupos[grupos.length - 1].dias.slice(-1)[0].date : ''
   const { data: diasData } = useDiasConEventos(rangoDesde, rangoHasta, 'CLUB')
   const diasConTaller = new Set<string>(diasData?.dias || [])
+  // Talleres de temporada: Verano en ROJO, Invierno en VERDE. Misma consulta (y caché) del botón del panel.
+  const { data: temporadaData } = useQuery<{ dias?: Array<{ fecha: string; temporada: string }> }>(
+    ['talleres-temporada'],
+    () => fetch('/api/postgres/panel-estudiante/talleres-temporada').then(r => r.json()),
+    { staleTime: 60_000, refetchOnWindowFocus: false, enabled: esTaller }
+  )
+  const diasTemporada = new Map<string, string>()
+  for (const d of temporadaData?.dias || []) {
+    const previo = diasTemporada.get(d.fecha)
+    diasTemporada.set(d.fecha, previo && previo !== d.temporada ? 'AMBAS' : d.temporada)
+  }
 
   /**
    * Cómo se pinta un día con taller. La regla es por DÍA DE LA SEMANA, que es
@@ -180,6 +192,9 @@ export default function BookingFlow({ onClose, initialTipo }: BookingFlowProps) 
    */
   type EstiloTaller = { caja: string; icono: string; texto: string; etiqueta: string }
   const estiloTaller = (date: string): EstiloTaller | null => {
+    const temp = esTaller ? diasTemporada.get(date) : undefined
+    if (temp === 'INVIERNO') return { caja: 'bg-green-100 border-green-500 ring-1 ring-green-300 hover:bg-green-200', icono: 'text-green-700', texto: 'text-green-800', etiqueta: 'Taller de Invierno' }
+    if (temp === 'VERANO' || temp === 'AMBAS') return { caja: 'bg-red-100 border-red-500 ring-1 ring-red-300 hover:bg-red-200', icono: 'text-red-600', texto: 'text-red-700', etiqueta: temp === 'AMBAS' ? 'Taller de Verano e Invierno' : 'Taller de Verano' }
     if (!esTaller || !diasConTaller.has(date)) return null
     const dow = new Date(date + 'T12:00:00').getDay()   // 3 = miércoles, 5 = viernes
     if (dow === 3) return { caja: 'bg-orange-100 border-orange-400 ring-1 ring-orange-300 hover:bg-orange-200 hover:border-orange-500', icono: 'text-orange-600', texto: 'text-orange-700', etiqueta: 'Taller apoderados' }
@@ -250,6 +265,22 @@ export default function BookingFlow({ onClose, initialTipo }: BookingFlowProps) 
                       </span>
                     </li>
                   </ul>
+                  {diasTemporada.size > 0 && (
+                    <div className="mt-3 pt-3 border-t border-gray-200">
+                      <p className="font-semibold text-gray-900 mb-1.5">Talleres de temporada</p>
+                      <ul className="space-y-1.5">
+                        <li className="flex items-start gap-2">
+                          <span className="mt-1 h-3 w-3 shrink-0 rounded-sm bg-red-500 ring-1 ring-red-600" aria-hidden="true" />
+                          <span><span className="font-semibold text-red-800">VERANO</span>: el día se marca en <span className="font-semibold text-red-800">color rojo</span> si hay un taller de verano programado.</span>
+                        </li>
+                        <li className="flex items-start gap-2">
+                          <span className="mt-1 h-3 w-3 shrink-0 rounded-sm bg-green-500 ring-1 ring-green-600" aria-hidden="true" />
+                          <span><span className="font-semibold text-green-800">INVIERNO</span>: el día se marca en <span className="font-semibold text-green-800">color verde</span> si hay un taller de invierno programado.</span>
+                        </li>
+                      </ul>
+                      <p className="mt-2 text-xs text-gray-600">Son talleres con horario fijo durante 4 semanas. No se agendan día por día: inscríbete al horario desde el botón <strong>«Talleres de Verano»</strong> o <strong>«Talleres de Invierno»</strong> de la barra de arriba.</p>
+                    </div>
+                  )}
                 </div>
               )}
               {grupos.map(({ titulo, dias }) => (

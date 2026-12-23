@@ -1,7 +1,7 @@
 import 'server-only';
 import { handlerWithAuth, successResponse } from '@/lib/api-helpers';
 import { resolveStudentFromSession } from '@/services/panel-estudiante.service';
-import { ofertaParaAlumno, inscribirAlumno, type AlumnoTaller } from '@/services/talleres-temporada.service';
+import { ofertaParaAlumno, diasDeHorarios, inscribirAlumno, type AlumnoTaller } from '@/services/talleres-temporada.service';
 import { enviarConfirmacionInscripcion, type ResultadoWhatsApp } from '@/services/talleres.service';
 import { ValidationError } from '@/lib/errors';
 
@@ -17,7 +17,9 @@ async function alumno(session: any): Promise<AlumnoTaller> {
 
 /** GET → horarios de temporada vigentes para el alumno (vacío = no se muestra el botón). */
 export const GET = handlerWithAuth(async (_request, _ctx, session) => {
-  return successResponse({ horarios: await ofertaParaAlumno(await alumno(session)) });
+  const horarios = await ofertaParaAlumno(await alumno(session));
+  // `dias`: fechas con un taller de temporada por comenzar (pintan el selector de fecha).
+  return successResponse({ horarios, dias: await diasDeHorarios(horarios.map((h) => h.horarioId)) });
 });
 
 /** POST { horarioIds: string[] } → inscribe al horario (cubre sus eventos por comenzar). */
