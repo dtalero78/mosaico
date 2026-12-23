@@ -28,6 +28,8 @@ export interface EventFilters {
   salonAlumno?: string;
   /** SU campaña (mismo comodín). Ver `lib/alcance-evento`: misma regla al agendar. */
   campaignAlumno?: string;
+  /** Panel del alumno: los eventos de un taller de temporada se ofrecen por HORARIO, no uno por uno. */
+  excluirTallerTemporada?: boolean;
   step?: string;
   limit?: number;
   includeBookingCounts?: boolean;
@@ -128,6 +130,9 @@ class CalendarioRepositoryClass extends BaseRepository {
       params.push(filters.campaignAlumno);
       idx++;
     }
+    if (filters.excluirTallerTemporada) {
+      conditions.push(`c."tallerSalaId" IS NULL`);
+    }
     if (filters.step) {
       conditions.push(`c."step" = $${idx}`);
       params.push(filters.step);
@@ -156,7 +161,7 @@ class CalendarioRepositoryClass extends BaseRepository {
               COALESCE(NULLIF(c."curso", ''), cc."tipoCurso") AS "curso",
               COALESCE(NULLIF(c."salon", ''), cc."salon") AS "salon",
               c."eventoCompartidoId", c."sesionModulo", c."sesionLeccion",
-              c."sesionCerrada", c."duracionMin",
+              c."sesionCerrada", c."duracionMin", c."tallerSalaId", c."tallerHorarioId", c."temporada", c."tematica",
               c."_createdDate", c."_updatedDate",
               a."primerNombre" as "advisorPrimerNombre",
               a."primerApellido" as "advisorPrimerApellido",

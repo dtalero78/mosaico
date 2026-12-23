@@ -64,6 +64,9 @@ export default function MyEventsSection({
                       <span className="text-gray-500 ml-1">
                         {evt.nivel} - {evt.step}
                       </span>
+                      {String(evt.nivel || '').toUpperCase() === 'INTRODUCTORIO' && (
+                        <span className="ml-2 text-[10px] font-semibold uppercase bg-fuchsia-100 text-fuchsia-800 rounded-full px-2 py-0.5" title="Sesión introductoria: tu asistencia es requerida">Introductoria · asistencia requerida</span>
+                      )}
                     </td>
                     <td className="py-2.5 px-2 text-gray-600">
                       {evt.advisorNombre || '---'}

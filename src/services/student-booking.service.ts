@@ -139,6 +139,7 @@ function alcanceDelAlumno(nivel: string, tipo?: string, curso?: string, salon?: 
         tipo, cursoAlumno: curso,
         salonAlumno: esTaller ? (salon || undefined) : undefined,
         campaignAlumno: esTaller ? (campaign || undefined) : undefined,
+        excluirTallerTemporada: esTaller,
       }
     : { nivel, tipo };
 }
@@ -348,6 +349,12 @@ export async function bookEvent(
   // 1. Get event
   const event = await CalendarioRepository.findByIdWithAdvisor(eventId);
   if (!event) throw new NotFoundError('Evento', eventId);
+
+  // Los talleres de temporada se inscriben por HORARIO (Servicio › Talleres temporada),
+  // nunca evento por evento: así se garantiza una inscripción por horario y la sala.
+  if ((event as any).tallerSalaId) {
+    throw new ValidationError('Este taller es de temporada: inscríbete desde "Talleres de Verano/Invierno".');
+  }
 
   // 1b. Alcance — se valida AQUÍ y no sólo al armar la lista: la lista filtra lo
   //     que se OFRECE, pero quien envía el id de otro evento se saltaba el filtro.

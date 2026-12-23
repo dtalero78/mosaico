@@ -34,6 +34,7 @@ import EvaluacionCard from '@/components/panel-estudiante/EvaluacionCard'
 import { formatDate } from '@/lib/utils'
 import AttendanceStats from '@/components/panel-estudiante/AttendanceStats'
 import BookingFlow from '@/components/panel-estudiante/BookingFlow'
+import TalleresTemporadaModal, { etiquetaTemporada, type HorarioTemporada } from '@/components/panel-estudiante/TalleresTemporadaModal'
 import SinEvaluarCard from '@/components/panel-estudiante/SinEvaluarCard'
 import EvaluacionModal from '@/components/panel-estudiante/EvaluacionModal'
 import { useEvaluacionesPendientes } from '@/hooks/use-evaluations'
@@ -63,6 +64,15 @@ function PanelEstudianteContent() {
   // hora (ver el efecto más abajo).
   const [zoomTick, setZoomTick] = useState(0)
   const [showBookingFlow, setShowBookingFlow] = useState(false)
+  // Talleres de temporada (verano/invierno): sólo se muestra el botón si hay horarios vigentes para el alumno.
+  const [temporadaAbierta, setTemporadaAbierta] = useState<'VERANO' | 'INVIERNO' | null>(null)
+  const temporadaQuery = useQuery<{ horarios: HorarioTemporada[] }>(
+    ['talleres-temporada'],
+    () => fetch('/api/postgres/panel-estudiante/talleres-temporada').then(r => r.json()),
+    { staleTime: 60_000, refetchOnWindowFocus: false }
+  )
+  const horariosTemporada = temporadaQuery.data?.horarios ?? []
+  const temporadasVigentes = Array.from(new Set(horariosTemporada.map(h => h.temporada))) as Array<'VERANO' | 'INVIERNO'>
   const [bookingTipo, setBookingTipo] = useState<string | undefined>(undefined)
   const [showProgress, setShowProgress] = useState(false)
   const [showMaterials, setShowMaterials] = useState(false)
@@ -299,6 +309,17 @@ function PanelEstudianteContent() {
             <CalendarDaysIcon className="h-4 w-4" />
             Inscripción Olimpiadas
           </button>
+          {temporadasVigentes.map(t => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTemporadaAbierta(t)}
+              className="px-4 py-2 bg-sky-600 text-white text-sm font-medium rounded-lg hover:bg-sky-700 transition-colors flex items-center gap-1.5"
+            >
+              <CalendarDaysIcon className="h-4 w-4" />
+              Talleres de {etiquetaTemporada(t)}
+            </button>
+          ))}
           </>)}
 
           <div className="flex-1" />
@@ -516,6 +537,9 @@ function PanelEstudianteContent() {
                 <div>
                   <p className="text-sm font-bold uppercase tracking-wide text-primary-700">Sesión próxima</p>
                   <p className="text-sm text-gray-500">{nextClass ? `${nextClass.nivel || profile?.nivel || '---'} - ${nextClass.step || '---'}` : '---'}</p>
+                  {String(nextClass?.nivel || '').toUpperCase() === 'INTRODUCTORIO' && (
+                    <span className="inline-block mt-1 text-[10px] font-semibold uppercase bg-fuchsia-100 text-fuchsia-800 rounded-full px-2 py-0.5">Introductoria · asistencia requerida</span>
+                  )}
                 </div>
                 <div>
                   <span className="text-xs text-gray-400 uppercase tracking-wide">Fecha</span>
@@ -774,6 +798,14 @@ function PanelEstudianteContent() {
       )}
 
       {/* Modals */}
+      {temporadaAbierta && (
+        <TalleresTemporadaModal
+          temporada={temporadaAbierta}
+          horarios={horariosTemporada}
+          onClose={() => setTemporadaAbierta(null)}
+          onDone={() => temporadaQuery.refetch()}
+        />
+      )}
       {showBookingFlow && (
         <BookingFlow
           onClose={() => { setShowBookingFlow(false); setBookingTipo(undefined) }}

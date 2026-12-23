@@ -1412,19 +1412,22 @@ export default function EventModal({
                       const v = e.target.value
                       // WELCOME: la Lección es siempre 'Leccion 00' (se fija al elegir módulo).
                       if (v === TODOS) setFormData(prev => ({ ...prev, tituloONivel: TODOS, nombreEvento: TODOS }))
+                      // INTRODUCTORIO: sesión sin lección que agenda sola a los alumnos activos del alcance.
+                      else if (v === 'INTRODUCTORIO') setFormData(prev => ({ ...prev, tituloONivel: v, nombreEvento: 'Introductoria' }))
                       else setFormData(prev => ({ ...prev, tituloONivel: v, nombreEvento: prev.curso === 'WELCOME' ? 'Leccion 00' : '' }))
                     }}
                     className="input w-full" required
                   >
                     <option value="">Seleccionar módulo</option>
                     {formData.curso !== 'WELCOME' && <option value={TODOS}>Todos</option>}
+                    {formData.curso !== 'WELCOME' && formData.evento === 'SESSION' && <option value="INTRODUCTORIO">INTRODUCTORIO</option>}
                     {currentModulos.map(m => (<option key={m.code} value={m.code}>{m.code}</option>))}
                   </select>
                 )}
               </div>
               )}
               {/* Lección — el Taller no la lleva (es del curso, no de una lección) */}
-              {!tallerSinLeccion && !esGraduacion && (
+              {!tallerSinLeccion && !esGraduacion && formData.tituloONivel !== 'INTRODUCTORIO' && (
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Lección *</label>
                 {esTaller ? (

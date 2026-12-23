@@ -5,6 +5,7 @@ import { createEvent } from '@/services/calendar.service';
 import { enrollStudents } from '@/services/enrollment.service';
 import { resolverAlcance, mensajeSinAlumnos } from '@/services/graduacion.service';
 import { ValidationError } from '@/lib/errors';
+import { alumnosActivosDelAlcance, esModuloIntroductorio, LECCION_INTRODUCTORIA } from '@/services/introductoria.service';
 
 /**
  * Deriva, de lo que manda el modal, los campos que se guardan en CALENDARIO.
@@ -90,6 +91,15 @@ export const POST = handlerWithAuth(async (request, _ctx, session) => {
   const nombreEventoFinal = base.nombreEvento;
   const tituloONivel = base.tituloONivel;
 
+  // INTRODUCTORIO: un Módulo especial de las SESIONES. Agenda solo a los alumnos activos de la
+  // campaña, curso y salón(es) elegidos; su asistencia es requerida.
+  const esIntroductoria = !esTaller && !esGraduacion && esModuloIntroductorio(nivel) && (eventTipoRaw || 'SESSION') === 'SESSION';
+  let alumnosIntroductoria: string[] = [];
+  if (esIntroductoria) {
+    if (!body.campaign || !body.curso || !body.salon) throw new ValidationError('Indica campaña, curso y salón de la sesión introductoria.');
+    alumnosIntroductoria = await alumnosActivosDelAlcance({ campaign: body.campaign, curso: body.curso, salon: body.salon });
+  }
+
   // WELCOME es un CURSO en el modal (no un tipo) → tipo='WELCOME' (morado).
   const tipoFinal = body.curso === 'WELCOME' ? 'WELCOME' : (eventTipoRaw || 'SESSION');
 
@@ -142,13 +152,15 @@ export const POST = handlerWithAuth(async (request, _ctx, session) => {
     hora,
     advisor: body.advisor,
     nivel,
-    step,
+    step: esIntroductoria ? LECCION_INTRODUCTORIA : step,
     tipo: tipoFinal,
     titulo: body.titulo || tituloONivel || body.tituloONivel || nivel,
     nombreEvento: nombreEventoFinal || step,
     tituloONivel: tituloONivel || body.tituloONivel,
     linkZoom: body.linkZoom,
-    limiteUsuarios: esGraduacion ? Math.max(alumnosGraduacion.length, 1) : (body.limiteUsuarios || 30),
+    limiteUsuarios: esGraduacion ? Math.max(alumnosGraduacion.length, 1)
+      : esIntroductoria ? Math.max(alumnosIntroductoria.length, Number(body.limiteUsuarios) || 0, 1)
+      : (body.limiteUsuarios || 30),
     // Duración propia (nivelación de 1 h). Sin ella se sigue derivando.
     duracionMin: body.duracionMin,
     club: body.club,
@@ -169,6 +181,8 @@ export const POST = handlerWithAuth(async (request, _ctx, session) => {
   let errorAgendamiento: string | null = null;
   const aAgendar: string[] = esGraduacion
     ? alumnosGraduacion
+    : esIntroductoria
+    ? alumnosIntroductoria
     : Array.isArray(body.agendarAlumnos)
       ? body.agendarAlumnos.filter((x: any) => typeof x === 'string' && x.trim())
       : [];
@@ -176,7 +190,7 @@ export const POST = handlerWithAuth(async (request, _ctx, session) => {
   if (aAgendar.length > 0 && (event as any)?._id) {
     try {
       const rol = (session?.user as any)?.role;
-      const r: any = await enrollStudents({
+      const comun = {
         eventId: (event as any)._id,
         studentIds: aAgendar,
         agendadoPor: session?.user?.name || session?.user?.email || undefined,
@@ -189,9 +203,20 @@ export const POST = handlerWithAuth(async (request, _ctx, session) => {
         // límite lo acaba de poner quien agenda, así que no se le interrumpe
         // con el modal de sobrecupo.
         masivo: true,
-      });
-      agendados = Array.isArray(r?.bookings) ? r.bookings.length : aAgendar.length;
-      canceladasPorGraduacion = Array.isArray(r?.cancelados) ? r.cancelados.length : 0;
+      };
+      if (esIntroductoria) {
+        // Uno por uno: a quien se le cruza otra clase se omite y se informa, sin tumbar al resto.
+        const omitidos: string[] = [];
+        for (const id of aAgendar) {
+          try { await enrollStudents({ ...comun, studentIds: [id] }); agendados++; }
+          catch (e: any) { omitidos.push(e?.message || id); }
+        }
+        if (omitidos.length) errorAgendamiento = `${omitidos.length} alumno(s) no se pudieron agendar: ${omitidos.slice(0, 3).join(' | ')}${omitidos.length > 3 ? '…' : ''}`;
+      } else {
+        const r: any = await enrollStudents(comun);
+        agendados = Array.isArray(r?.bookings) ? r.bookings.length : aAgendar.length;
+        canceladasPorGraduacion = Array.isArray(r?.cancelados) ? r.cancelados.length : 0;
+      }
     } catch (err: any) {
       // El evento YA existe: no se deshace por esto. Se informa para que se
       // pueda completar a mano en vez de perder lo creado.
