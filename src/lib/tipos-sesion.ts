@@ -30,7 +30,7 @@ export const TIPOS_FUERA_DE_CASOS = [
  * salía de NIVELES.clubs, un catálogo por lección heredado de LGS con sólo
  * BASICO/AVANZADO.)
  */
-export const TIPOS_TALLER = ['BASICO', 'INTERMEDIO', 'AVANZADO'] as const;
+export const TIPOS_TALLER = ['BASICO', 'INTERMEDIO', 'AVANZADO', 'MULTIPLE'] as const;
 
 /** Los tipos anteriores, listos para un `NOT IN (...)` de SQL. */
 export const TIPOS_FUERA_DE_CASOS_SQL = TIPOS_FUERA_DE_CASOS.map(t => `'${t}'`).join(',');
