@@ -15,14 +15,13 @@ import { templatePlataformaFor } from '@/lib/contract-template';
  * `api/consent/[id]/auto-approve/route.ts` para compartirlo con el "Autoaprobar"
  * del centro de aprobación y con `send-pdf`.
  *
- * **Destino único (Drive propio o BSL) decidido en `archiveContractPdfFromUrl`**:
+ * **Destino único (Drive propio o BSL) decidido en `archiveContractPdfBuffer`**:
  * si `isDriveConfigured()` sube a la Unidad compartida propia (carpeta CONTRATOS
  * MOS); si no, cae a bsl-utilidades → carpeta de LGS (`empresa: 'LGS'`). Como los
  * tres flujos por-URL usan este helper, todos migran a Drive a la vez al cargar
  * las credenciales — nunca quedan repartidos en dos carpetas.
  */
 
-const API2PDF_KEY = process.env.API2PDF_KEY || '9450b12a-4c5f-4e8e-a605-2b61fe4807f2';
 const BSL_UPLOAD_URL = 'https://bsl-utilidades-yp78a.ondigitalocean.app/subir-pdf-directo';
 
 /**
@@ -39,29 +38,45 @@ async function marcarContratoEnDrive(filenameBase: string): Promise<void> {
 }
 
 /**
- * Archiva un PDF ya generado (dado por su URL de API2PDF) en el destino vigente.
- * Sólo descarga los bytes cuando hay Drive configurado (para no gastar ancho de
- * banda cuando aún se usa BSL, que sólo necesita la URL). `filenameBase` =
- * MOS_<contrato> (mismo nombre en los tres flujos).
+ * Puente temporal a bsl-utilidades → carpeta de LGS. BSL sólo acepta una URL, así
+ * que el PDF pasa unos minutos por un objeto privado del bucket propio (firmado
+ * 10 min) que se borra al terminar. `documento` es lo que BSL usa para NOMBRAR el archivo.
  */
-export async function archiveContractPdfFromUrl(
-  pdfUrl: string,
+async function subirPdfABsl(pdf: Buffer, baseName: string): Promise<any> {
+  const tmpKey = `contratos-tmp/${baseName}-${Date.now()}.pdf`;
+  try {
+    await putBuffer(tmpKey, pdf, 'application/pdf');
+    const pdfUrl = await getPresignedGetUrl(tmpKey, 600);
+    const uploadRes = await fetch(BSL_UPLOAD_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pdfUrl, documento: baseName, empresa: 'LGS' }),
+    });
+    const driveUpload: any = await uploadRes.json().catch(() => ({}));
+    if (!uploadRes.ok || driveUpload?.error) {
+      throw new Error(`bsl-utilidades: ${driveUpload?.error || uploadRes.status}`);
+    }
+    return driveUpload;
+  } finally {
+    await deleteObject(tmpKey).catch(() => {});
+  }
+}
+
+/**
+ * Archiva un PDF ya generado (bytes) en el destino vigente: Drive propio si está
+ * configurado, si no el puente BSL. `filenameBase` = MOS_<contrato> (mismo nombre
+ * en todos los flujos).
+ */
+export async function archiveContractPdfBuffer(
+  pdf: Buffer,
   filenameBase: string
 ): Promise<{ via: 'drive' | 'bsl'; driveUpload: any; webViewLink: string | null }> {
   if (isDriveConfigured()) {
-    const res = await fetch(pdfUrl);
-    if (!res.ok) throw new Error(`descarga del PDF falló: ${res.status}`);
-    const bytes = Buffer.from(await res.arrayBuffer());
-    const up = await uploadPdfToDrive(bytes, `${filenameBase}.pdf`);
+    const up = await uploadPdfToDrive(pdf, `${filenameBase}.pdf`);
     await marcarContratoEnDrive(filenameBase);
     return { via: 'drive', driveUpload: up, webViewLink: up.webViewLink };
   }
-  // BSL sólo acepta una URL (no bytes) → le pasamos la de API2PDF directamente.
-  const driveUpload = await fetch(BSL_UPLOAD_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pdfUrl, documento: filenameBase, empresa: 'LGS' }),
-  }).then(r => r.json()).catch(() => ({ error: 'Drive upload failed' }));
+  const driveUpload = await subirPdfABsl(pdf, filenameBase).catch(() => ({ error: 'Drive upload failed' }));
   return { via: 'bsl', driveUpload, webViewLink: null };
 }
 
@@ -180,32 +195,16 @@ export async function regenerarContratoEnDrive(titularId: string): Promise<Regen
     return { destino: 'DRIVE_MOSAICO', archivo: `${baseName}.pdf`, driveUpload, pdfBytes: pdf.length, contrato: built.contrato };
   }
 
-  // Puente temporal: `documento` es lo que bsl-utilidades usa para NOMBRAR el archivo.
-  const tmpKey = `contratos-tmp/${baseName}-${Date.now()}.pdf`;
-  let driveUpload: any;
-  try {
-    await putBuffer(tmpKey, pdf, 'application/pdf');
-    const pdfUrl = await getPresignedGetUrl(tmpKey, 600); // 10 min: sólo para que BSL lo descargue
-    const uploadRes = await fetch(BSL_UPLOAD_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pdfUrl, documento: baseName, empresa: 'LGS' }),
-    });
-    driveUpload = await uploadRes.json().catch(() => ({}));
-    if (!uploadRes.ok || driveUpload?.error) {
-      throw new Error(`bsl-utilidades: ${driveUpload?.error || uploadRes.status}`);
-    }
-  } finally {
-    // El PDF ya está en Drive; el temporal no debe quedarse en el bucket.
-    await deleteObject(tmpKey).catch(() => {});
-  }
+  // Puente temporal a la carpeta de LGS (lanza si BSL rechaza).
+  const driveUpload = await subirPdfABsl(pdf, baseName);
   return { destino: 'DRIVE_LGS_TEMPORAL', archivo: `${baseName}.pdf`, driveUpload, pdfBytes: pdf.length, contrato: built.contrato };
 }
 
 /**
- * Genera el PDF (API2PDF) y lo sube a Drive vía bsl-utilidades. Best-effort:
- * el llamador decide si un fallo aquí debe o no romper su flujo. `filenameBase`
- * = MOS_<contrato> (mismo nombre para los tres flujos).
+ * Genera el PDF con Chromium propio y lo archiva (Drive propio o puente BSL).
+ * Best-effort: el llamador decide si un fallo aquí debe o no romper su flujo.
+ * `filenameBase` = MOS_<contrato> (mismo nombre para todos los flujos). Ya no hay
+ * URL temporal de un tercero: `pdfUrl` queda en null (nadie en la UI la usa).
  */
 export async function generateAndArchiveContractPdf(
   titularId: string,
@@ -216,25 +215,17 @@ export async function generateAndArchiveContractPdf(
     return { ok: false, reason: built.reason, pdfUrl: null, driveUpload: null };
   }
 
-  const pdfRes = await fetch('https://v2018.api2pdf.com/chrome/html', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'Authorization': API2PDF_KEY },
-    body: JSON.stringify({ html: built.html, options: buildContractPdfOptions(built.contrato, built.isImpulsa) }),
-  });
-  if (!pdfRes.ok) return { ok: false, reason: `API2PDF ${pdfRes.status}`, pdfUrl: null, driveUpload: null };
-
-  const pdfData = await pdfRes.json();
-  if (!pdfData.success || !pdfData.pdf) {
-    return { ok: false, reason: 'API2PDF sin PDF', pdfUrl: null, driveUpload: null };
+  let pdf: Buffer;
+  try {
+    pdf = await htmlToPdfBuffer(built.html, buildContractPdfOptions(built.contrato, built.isImpulsa));
+  } catch (e: any) {
+    return { ok: false, reason: `PDF: ${e?.message || e}`, pdfUrl: null, driveUpload: null };
   }
-  const pdfUrl: string = pdfData.pdf;
 
   // Un contrato de prueba (PRB-) genera su PDF —marcado— pero NO se archiva:
   // CONTRATOS MOS es la carpeta de la que se bajan los contratos reales.
-  if (isContratoPrueba(built.contrato)) return { ok: true, pdfUrl, driveUpload: null };
+  if (isContratoPrueba(built.contrato)) return { ok: true, pdfUrl: null, driveUpload: null };
 
-  // Destino (Drive propio o BSL) resuelto en un solo sitio, MOS_<contrato>.
-  const archived = await archiveContractPdfFromUrl(pdfUrl, buildContractFileBase(built.contrato, titularId));
-
-  return { ok: true, pdfUrl, driveUpload: archived.driveUpload };
+  const archived = await archiveContractPdfBuffer(pdf, buildContractFileBase(built.contrato, titularId));
+  return { ok: true, pdfUrl: null, driveUpload: archived.driveUpload };
 }

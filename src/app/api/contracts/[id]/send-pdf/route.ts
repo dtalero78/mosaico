@@ -6,10 +6,10 @@ import { fillContractTemplate } from '@/lib/contract-template-filler';
 import { buildContractHtml, buildContractPdfOptions, buildContractFileBase } from '@/lib/contract-pdf';
 import { isContratoPrueba } from '@/lib/contrato-prueba';
 import { getAsesorInfo } from '@/lib/asesor';
-import { archiveContractPdfFromUrl } from '@/services/contract-archive.service';
+import { htmlToPdfBuffer } from '@/lib/pdf';
+import { archiveContractPdfBuffer } from '@/services/contract-archive.service';
 import { templatePlataformaFor } from '@/lib/contract-template';
 
-const API2PDF_KEY = process.env.API2PDF_KEY || '9450b12a-4c5f-4e8e-a605-2b61fe4807f2';
 // Línea propia de MOSAICO (+56 9 7981 9760). El env var manda si está seteado.
 const WHAPI_TOKEN = process.env.WHAPI_TOKEN || 'h2vjBWeG8csEl45GIuKgOr5pvGwCVTbu';
 
@@ -88,44 +88,23 @@ export const POST = handler(async (_request, { params }) => {
   //    regenerate-drive y auto-approve, para que los tres PDFs salgan idénticos.
   const htmlContent = buildContractHtml(contractText, titular.contrato);
 
-  // 6. Generate PDF with API2PDF (HTML mode — no URL dependency).
-  //    API2PDF pasa `options` tal cual a Chrome, así que acepta el mismo
-  //    header/footer que puppeteer (verificado: numeración y logo se renderizan).
-  const pdfRes = await fetch('https://v2018.api2pdf.com/chrome/html', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': API2PDF_KEY,
-    },
-    body: JSON.stringify({
-      html: htmlContent,
-      options: buildContractPdfOptions(titular.contrato, titular.esCursoImpulsa === true),
-    }),
-  });
-
-  if (!pdfRes.ok) {
-    const err = await pdfRes.text();
-    throw new Error(`API2PDF error ${pdfRes.status}: ${err}`);
-  }
-
-  const pdfData = await pdfRes.json();
-  if (!pdfData.success || !pdfData.pdf) {
-    throw new Error(`API2PDF falló: ${pdfData.error || 'Sin URL de PDF'}`);
-  }
-
-  const tempPdfUrl: string = pdfData.pdf;
+  // 6. Generar el PDF con Chromium propio (bytes en memoria, sin terceros).
+  const pdfBytes = await htmlToPdfBuffer(
+    htmlContent,
+    buildContractPdfOptions(titular.contrato, titular.esCursoImpulsa === true),
+  );
 
   // 7. Archivar el PDF (Drive propio si está configurado, si no BSL→LGS) en
-  //    paralelo con el envío de WhatsApp. Destino resuelto en archiveContractPdfFromUrl,
-  //    con el mismo nombre MOS_<contrato> que auto-approve/autoaprobar/regenerate-drive.
+  //    paralelo con el envío de WhatsApp, con el mismo nombre MOS_<contrato>
+  //    que auto-approve/autoaprobar/regenerate-drive.
   const uploadPromise = esPrueba
     ? Promise.resolve({} as any)
-    : archiveContractPdfFromUrl(
-        tempPdfUrl,
+    : archiveContractPdfBuffer(
+        pdfBytes,
         buildContractFileBase(titular.contrato, titularId),
       ).then(r => r.driveUpload).catch(() => ({}));
 
-  // 8. Send PDF via Whapi using the API2PDF direct URL (clean S3 link, no redirects)
+  // 8. Enviar el PDF por Whapi como base64 (no depende de ninguna URL externa)
   const phone = titular.celular.toString().replace(/\D/g, '');
   // Filename: primerNombre + primerApellido + numeroId
   const nameParts = [titular.primerNombre, titular.primerApellido, titular.numeroId].filter(Boolean);
@@ -142,7 +121,7 @@ export const POST = handler(async (_request, { params }) => {
     },
     body: JSON.stringify({
       to: phone,
-      media: tempPdfUrl,
+      media: `data:application/pdf;name=${encodeURIComponent(filename)};base64,${pdfBytes.toString('base64')}`,
       filename,
       caption: `Hola ${titular.primerNombre || ''}, adjunto encontrarás tu contrato con MOSAICO. 📄`,
     }),
@@ -172,7 +151,7 @@ export const POST = handler(async (_request, { params }) => {
   }
 
   return successResponse({
-    pdfUrl: tempPdfUrl,
+    pdfUrl: null,
     driveUpload: uploadData,
     whatsapp: whapiData,
     sentTo: phone,

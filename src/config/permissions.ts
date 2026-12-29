@@ -1341,7 +1341,7 @@ export const PERMISSIONS_CATALOG: PermissionDefinition[] = [
     module: Module.COMERCIAL,
     section: 'Detalle Contrato',
     name: 'Botón "Enviar PDF por WhatsApp"',
-    description: 'Generar PDF del contrato vía API2PDF y enviar por WhatsApp',
+    description: 'Generar PDF del contrato y enviar por WhatsApp',
   },
   {
     code: ComercialPermission.DESCARGAR,
