@@ -9,7 +9,7 @@ import { TIPOS_CURSO, esMenores, addMonths } from '@/lib/cursos-campaign';
 import { esTipoCursoValido, esMenoresAsync } from '@/services/tipos-curso.service';
 import { bookingConRegistroSql } from '@/lib/booking-registro';
 import { horarioEsValido } from '@/services/horarios-curso.service';
-import { generarEventosCurso, eliminarEventosCurso, recolocarCursoDesdeHoy, arrastrarAlumnosDelCurso } from '@/services/cursos-campaign-eventos.service';
+import { generarEventosCurso, eliminarEventosCurso, recolocarCursoDesdeHoy, arrastrarAlumnosDelCurso, cambiarGuiaDelCurso } from '@/services/cursos-campaign-eventos.service';
 import { detectarColisionesGuia, mensajeColision, guiaAsignado } from '@/services/colision-guia.service';
 import { deshacerGrupo, unirCursosEnGrupo } from '@/services/grupo-horario.service';
 import { colisionesUnibles } from '@/lib/grupo-horario';
@@ -30,7 +30,7 @@ export const PATCH = handlerWithAuth(async (request, ctx: any, session) => {
     `SELECT "_id","campaign","tipoCurso","horarioCurso","salon","guia","numeroUsuarios","usuInscritos",
             "paraMenores","activa","duracionCurso",
             "inicioCurso"::text AS "inicioCurso", "inicioCampania"::text AS "inicioCampania",
-            "finalCampaign"::text AS "finalCampaign", "grupoHorarioId",
+            "finalCampaign"::text AS "finalCampaign", "finalCurso"::text AS "finalCurso", "grupoHorarioId",
             jsonb_array_length(COALESCE("ajustesHistory", '[]'::jsonb))::int AS "ajustes"
      FROM "CURSOS_CAMPAIGN" WHERE "_id" = $1`,
     [id]
@@ -40,10 +40,41 @@ export const PATCH = handlerWithAuth(async (request, ctx: any, session) => {
   // Un curso cerrado o ampliado en Ajuste Cursos ya no se edita: guardar aquí
   // recalcula el Final curso desde la duración y regenera todo el calendario, así
   // que desharía el ajuste.
-  if (Number(row.ajustes) > 0) {
-    throw new ConflictError('Este curso fue cerrado o ampliado en Ajuste Cursos y ya no se puede editar.');
-  }
   const body = await request.json();
+  if (Number(row.ajustes) > 0) {
+    // Única edición permitida: cambiar el guía (no toca fechas, final ni lecciones).
+    const soloGuia = body.guia !== undefined && Object.keys(body).every(k => k === 'guia');
+    if (!soloGuia) {
+      throw new ConflictError('Este curso fue cerrado o ampliado en Ajuste Cursos: sólo se le puede cambiar el guía.');
+    }
+    const guiaNueva = guiaAsignado(body.guia);
+    if (guiaNueva === guiaAsignado(row.guia)) throw new ValidationError('Ese ya es el guía del curso.');
+    if (guiaNueva) {
+      const g = await query(`SELECT 1 FROM "GUIAS" WHERE "_id" = $1 AND COALESCE("activo", true) = true`, [guiaNueva]);
+      if (!g.rows.length) throw new ValidationError('El guía elegido no existe o está inactivo.');
+    }
+    // Los cursos de un grupo de salón comparten guía: el cambio va para todo el grupo.
+    const miembros: any[] = row.grupoHorarioId
+      ? (await query(
+          `SELECT "_id","campaign","tipoCurso","horarioCurso","salon","inicioCurso"::text AS "inicioCurso","finalCurso"::text AS "finalCurso"
+             FROM "CURSOS_CAMPAIGN" WHERE "grupoHorarioId" = $1`, [row.grupoHorarioId])).rows
+      : [row];
+    if (guiaNueva) {
+      for (const m of miembros) {
+        const colisiones = await detectarColisionesGuia({
+          excluirId: m._id, guia: guiaNueva, campaign: m.campaign, tipoCurso: m.tipoCurso,
+          horarioCurso: m.horarioCurso, salon: m.salon,
+          inicioCurso: m.inicioCurso ? String(m.inicioCurso).slice(0, 10) : null,
+          finalCurso: m.finalCurso ? String(m.finalCurso).slice(0, 10) : null,
+          grupoHorarioId: row.grupoHorarioId,
+        });
+        if (colisiones.length) throw new ConflictError(mensajeColision(colisiones));
+      }
+    }
+    let eventos = 0;
+    for (const m of miembros) eventos += (await cambiarGuiaDelCurso(m._id, guiaNueva)).eventos;
+    return successResponse({ guiaCambiada: true, cursos: miembros.length, eventos });
+  }
 
   // Merge de valores (lo enviado pisa lo actual)
   const tipoCurso = body.tipoCurso !== undefined ? String(body.tipoCurso) : row.tipoCurso;

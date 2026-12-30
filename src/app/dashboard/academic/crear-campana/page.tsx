@@ -7,7 +7,7 @@ import { AcademicoPermission } from '@/types/permissions'
 import { TIPOS_CURSO, horariosFor, esMenores, addMonths, campaignNameToDate, estadoCurso, ESTADO_CURSO_META, hoyEnChile, compararHorarios } from '@/lib/cursos-campaign'
 import { useTiposCurso } from '@/hooks/use-tipos-curso'
 import { exportToExcel } from '@/lib/export-excel'
-import { PlusIcon, TrashIcon, PencilSquareIcon, ArrowDownTrayIcon } from '@heroicons/react/24/outline'
+import { PlusIcon, TrashIcon, PencilSquareIcon, ArrowDownTrayIcon, UserIcon } from '@heroicons/react/24/outline'
 import ColisionesTab from '@/components/academic/ColisionesTab'
 import AjusteCursosTab from '@/components/academic/AjusteCursosTab'
 import { usePermissions } from '@/hooks/usePermissions'
@@ -152,6 +152,8 @@ function CrearCampanaContent() {
     return gestionFiltro ? arr.filter((r: any) => r.campaign === gestionFiltro) : arr
   }, [existing, gestionFiltro])
 
+  const [cambioGuia, setCambioGuia] = useState<{ row: any; guia: string } | null>(null)
+  const [cambioGuiaMsg, setCambioGuiaMsg] = useState<string | null>(null)
   const [guias, setGuias] = useState<{ _id: string; nombreCompleto: string }[]>([])
   const guiaNombre = useCallback((id: any) => {
     if (!id) return '—'
@@ -356,6 +358,23 @@ function CrearCampanaContent() {
     numeroUsuarios: r.numeroUsuarios || 0,
     activa: r.activa !== false,
   }) }
+
+  // Curso ya ajustado (cierre/ampliación): sólo se le cambia el guía, sin regenerarlo.
+  const guardarCambioGuia = async () => {
+    if (!cambioGuia) return
+    setRowBusy(true); setCambioGuiaMsg(null)
+    try {
+      const res = await fetch(`/api/postgres/campaigns/${cambioGuia.row._id}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ guia: cambioGuia.guia || null }),
+      })
+      const d = await res.json()
+      if (!res.ok) throw new Error(d.error || 'No se pudo cambiar el guía')
+      setCambioGuia(null)
+      setMsg({ type: 'ok', text: `Guía cambiado en ${d.cursos} curso(s): ${d.eventos} clase(s) futura(s) pasan al guía nuevo.` })
+      loadExisting()
+    } catch (e: any) { setCambioGuiaMsg(e.message) } finally { setRowBusy(false) }
+  }
 
   const saveEdit = async (override?: { horarioCurso?: string; guia?: string; accionGrupoHorario?: 'propagar' | 'separar'; arrastrarAlumnos?: boolean }) => {
     if (!editRow) return
@@ -792,9 +811,11 @@ function CrearCampanaContent() {
                           {Number(r.ajustes) > 0 ? (
                             /* Cerrado o ampliado en Ajuste Cursos: editarlo aquí recalcularía
                                el final desde la duración y desharía el ajuste. */
-                            <span className="text-gray-300 mr-2 cursor-not-allowed" title="Curso cerrado o ampliado en Ajuste Cursos: ya no se puede editar">
-                              <PencilSquareIcon className="h-5 w-5 inline" />
-                            </span>
+                            <button type="button" onClick={() => { setCambioGuiaMsg(null); setCambioGuia({ row: r, guia: r.guia || '' }) }}
+                              className="text-primary-600 hover:text-primary-700 mr-2"
+                              title="Curso ajustado en Ajuste Cursos: sólo se puede cambiar el guía">
+                              <UserIcon className="h-5 w-5 inline" />
+                            </button>
                           ) : (
                             <button type="button" onClick={() => openEdit(r)} className="text-primary-600 hover:text-primary-700 mr-2" title="Editar curso">
                               <PencilSquareIcon className="h-5 w-5 inline" />
@@ -1112,6 +1133,36 @@ function CrearCampanaContent() {
       )}
 
       {/* Modal: eliminar curso guardado */}
+      {cambioGuia && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6">
+            <h3 className="text-lg font-bold text-gray-900 mb-1">Cambiar guía del curso</h3>
+            <p className="text-sm text-gray-600 mb-4">
+              <b>{cambioGuia.row.tipoCurso} · Salón {cambioGuia.row.salon || '—'}</b> · {cambioGuia.row.horarioCurso} ({cambioGuia.row.campaign})
+            </p>
+            <label className="block text-sm font-medium text-gray-700 mb-1">Guía nuevo</label>
+            <select value={cambioGuia.guia} onChange={e => setCambioGuia({ ...cambioGuia, guia: e.target.value })} className={inputCls}>
+              <option value="">— Sin guía —</option>
+              {guias.map(g => <option key={g._id} value={g._id}>{g.nombreCompleto}</option>)}
+            </select>
+            <p className="text-xs text-gray-500 mt-3">
+              Este curso ya fue ajustado, así que no se regenera: sólo las clases <b>futuras</b> pasan al guía nuevo y a su sala de Zoom.
+              Las clases ya dictadas y las fechas no cambian. Un reemplazo puesto a mano en una clase se respeta.
+              Si el curso está unido a otros salones, el cambio aplica a todo el grupo.
+            </p>
+            {cambioGuiaMsg && <div className="mt-3 p-2 text-sm rounded bg-red-50 text-red-700 border border-red-200">{cambioGuiaMsg}</div>}
+            <div className="flex justify-end gap-2 mt-5">
+              <button type="button" onClick={() => setCambioGuia(null)} className="px-4 py-2 text-sm rounded-md border border-gray-300 text-gray-700 hover:bg-gray-50">Cancelar</button>
+              <button type="button" onClick={guardarCambioGuia}
+                disabled={rowBusy || (cambioGuia.guia || '') === (cambioGuia.row.guia || '')}
+                className="px-4 py-2 text-sm rounded-md text-white bg-primary-600 hover:bg-primary-700 disabled:opacity-50">
+                {rowBusy ? 'Guardando...' : 'Cambiar guía'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {deleting && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6">

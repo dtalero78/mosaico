@@ -707,3 +707,38 @@ export async function arrastrarAlumnosDelCurso(
 
   return alumnos.length;
 }
+
+/**
+ * Cambia el guía de un curso SIN regenerarlo — para los cursos ya ajustados
+ * (cierre/ampliación), que no se pueden editar en Gestión. Sólo toca lo que no
+ * ha ocurrido: las clases FUTURAS que tenían al guía anterior pasan al nuevo y a
+ * su sala de Zoom (un reemplazo puesto a mano en una clase se respeta) y los
+ * agendamientos de esas clases copian el cambio. No recalcula fechas, final ni
+ * lecciones, así que el ajuste queda intacto.
+ */
+export async function cambiarGuiaDelCurso(
+  cursoId: string, guiaNueva: string | null,
+): Promise<{ eventos: number }> {
+  const curso = (await query<{ guia: string | null }>(`SELECT "guia" FROM "CURSOS_CAMPAIGN" WHERE "_id" = $1`, [cursoId])).rows[0];
+  if (!curso) return { eventos: 0 };
+  const anterior = (curso.guia || '').trim();
+  const nueva = (guiaNueva || '').trim();
+  await query(`UPDATE "CURSOS_CAMPAIGN" SET "guia" = $2, "_updatedDate" = NOW() WHERE "_id" = $1`, [cursoId, nueva || null]);
+  const zoom = nueva
+    ? ((await query<{ zoom: string | null }>(`SELECT "zoom" FROM "GUIAS" WHERE "_id" = $1`, [nueva])).rows[0]?.zoom || '').trim() || null
+    : null;
+  const ev = await query<{ _id: string }>(
+    `UPDATE "CALENDARIO" SET "advisor" = $2, "linkZoom" = $3, "_updatedDate" = NOW()
+      WHERE "cursoCampaignId" = $1 AND "dia" >= NOW()
+        AND UPPER(COALESCE("tipo",'SESSION')) = 'SESSION' AND COALESCE("advisor",'') = $4
+      RETURNING "_id"`,
+    [cursoId, nueva, zoom, anterior]);
+  const ids = ev.rows.map(r => r._id);
+  if (ids.length) {
+    await query(
+      `UPDATE "ACADEMICA_BOOKINGS" b SET "advisor" = COALESCE(c."advisor", ''), "linkZoom" = c."linkZoom"
+         FROM "CALENDARIO" c
+        WHERE c."_id" = ANY($1) AND (b."eventoId" = c."_id" OR b."idEvento" = c."_id")`, [ids]);
+  }
+  return { eventos: ids.length };
+}
